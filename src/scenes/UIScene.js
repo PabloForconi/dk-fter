@@ -36,6 +36,9 @@ export default class UIScene extends Phaser.Scene {
     this.cta = txt(W / 2, 680, '', 42, '#ffffff').setOrigin(0.5);
     this.tweens.add({ targets: this.cta, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
 
+    // Versión siempre visible, para que todos sepan qué build están probando
+    txt(W / 2, H - 16, __APP_VERSION__, 22, '#ffffff', { strokeThickness: 5 }).setOrigin(0.5, 1).setAlpha(0.45).setDepth(10);
+
     this.debugText = new URLSearchParams(location.search).has('debug')
       ? txt(30, H - 150, '', 22, '#9cff57', { strokeThickness: 4 }) : null;
 
@@ -95,11 +98,11 @@ export default class UIScene extends Phaser.Scene {
   }
 
   // Remate: franjas de cine que entran y salen
-  onFinisher() {
+  onFinisher(total = 0.6) {
     for (const bar of [this.barTop, this.barBottom]) {
       this.tweens.killTweensOf(bar);
       bar.setScale(1, 0);
-      this.tweens.add({ targets: bar, scaleY: 1, duration: 120, yoyo: true, hold: 380, ease: 'Quad.out' });
+      this.tweens.add({ targets: bar, scaleY: 1, duration: 120, yoyo: true, hold: Math.max(100, total * 1000 - 240), ease: 'Quad.out' });
     }
   }
 

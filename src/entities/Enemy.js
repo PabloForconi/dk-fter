@@ -76,6 +76,15 @@ export default class Enemy {
   get x() { return this.root.x; }
   get alive() { return this.state !== 'dead'; }
   dist() { return Math.abs(this.root.x - PLAYER_X); }
+  // Distancia del centro al frente del cuerpo (donde tiene que llegar el puño o el pie)
+  front() { return this.dist() - ENEMY.halfWidth * this.type.scale; }
+
+  // Lo acomoda (más cerca o más lejos) para que el golpe que viene calce justo
+  slideBy(towardPlayer, duration) {
+    const tw = this.scene.tweens;
+    tw.killTweensOf(this.root);
+    tw.add({ targets: this.root, x: this.root.x - this.side * towardPlayer, duration, ease: 'Quad.out' });
+  }
   isAttacking() { return this.state === 'attack'; }
 
   // stopDist: dónde frena (hacen fila); isFront: solo el primero de la fila pega

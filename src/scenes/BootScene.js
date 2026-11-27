@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { W, H, ANIM_FPS, ANIM_LOOP } from '../config.js';
+import { W, H, ANIM_FPS, ANIM_LOOP, STRIKES, PLAYER, COMBO, ENEMY } from '../config.js';
 
 export default class BootScene extends Phaser.Scene {
   constructor() { super('boot'); }
@@ -25,6 +25,29 @@ export default class BootScene extends Phaser.Scene {
         repeat: loopFps ? -1 : 0,
       });
     }
+    this.measureStrikes(meta.pivot);
     this.scene.start('game');
+  }
+
+  // Para cada golpe busca el frame donde llega más lejos (contacto) y cuánto llega desde los pies.
+  // Así, si se re-exportan las animaciones, el impacto y el alcance se ajustan solos.
+  measureStrikes(pivot) {
+    let maxReach = 0;
+    for (const s of Object.values(STRIKES)) {
+      const frames = this.anims.get(s.key).frames;
+      let best = -1, bestIdx = 0, srcW = 0;
+      frames.forEach((af, i) => {
+        const d = af.frame.customData;
+        const ext = d.spriteSourceSize.x + d.spriteSourceSize.w;
+        srcW = d.sourceSize.w;
+        if (ext > best) { best = ext; bestIdx = i; }
+      });
+      s.frameCount = frames.length;
+      s.contactFrame ??= bestIdx;
+      s.reach ??= Math.round((best - pivot.x * srcW) * PLAYER.scale);
+      if (s.type === 'kick') maxReach = Math.max(maxReach, s.reach);
+    }
+    // Alcance máximo desde el centro: patada más larga + paso + medio enemigo
+    PLAYER.attackRange = maxReach - COMBO.overlap + COMBO.maxStep + COMBO.enemySlack + ENEMY.halfWidth;
   }
 }

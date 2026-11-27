@@ -15,13 +15,15 @@ Plataforma: navegador (PC y celular), horizontal 1920x1080 con `Phaser.Scale.FIT
 - `npm run atlas [carpeta]`: junta las páginas exportadas (`duki_atlas_N.json/webp` + `duki_anims.json`, por defecto de `anim/prototipo2/assets`) en el multiatlas `public/assets/duki.json`. Correrlo cada vez que se re-exportan animaciones.
 - `npm run build`: genera `dist/`. Con `base: './'` las rutas son relativas, así sirve igual en GitHub Pages y en Capacitor.
 - No hay tests ni linter. Para probar lógica sin depender del framerate: `window.__game.step(time, delta)` avanza frames a mano (arrancar `time` desde `__game.loop.time`, si no el reloj salta), y `__game.scene.getScene('game').onInput(-1|1|0)` simula toques (0 = empezar/reintentar).
+- **Versión**: `package.json` `version` + commit corto se muestran abajo en pantalla (`__APP_VERSION__`, definido en `vite.config.js`). Subir la versión en cada actualización publicada.
 - `?debug` en la URL muestra fps, intervalo de aparición y multiplicadores de dificultad.
 
 ## Arquitectura
 
 - `src/config.js`: **todos** los números de gameplay (alcance, ventanas del combo, tipos de enemigo, curva de dificultad, cámara). Ajustar balance acá, no en el código.
-- `GameScene` es el dueño del estado de la partida (modo `ready|intro|playing|over`, vidas, combo, puntaje, spawner, cámara). Los enemigos le avisan cuando su golpe conecta con `scene.enemyStrikes(enemy)`.
-- Golpes del jugador: `onInput` elige el golpe y lo deja en `pending` con el enemigo `locked`; `resolveHit` aplica daño/empujón/efectos cuando la animación llega a su `contactFrame`. Un toque nuevo resuelve el pendiente al instante. Durante un remate (`finisherActive`/`slowUntil`) enemigos y spawner reciben `dt * COMBO.slowmo`.
+- `GameScene` es el dueño del estado de la partida (modo `ready|playing|over`, vidas, combo, puntaje, spawner, cámara). Los enemigos le avisan cuando su golpe conecta con `scene.enemyStrikes(enemy)`.
+- Golpes del jugador: `onInput` elige el golpe, calcula el paso/acomodo para que la punta calce en `enemy.front()`, y lo deja en `pending` con el enemigo `locked`; `resolveHit` aplica daño/empujón/efectos cuando la animación llega a su `contactFrame`. Un toque nuevo resuelve el pendiente al instante. Durante un remate (`finisherActive`/`slowUntil`, dura toda la animación) enemigos y spawner reciben `dt * COMBO.slowmo` y el jugador es invulnerable.
+- `BootScene.measureStrikes` mide del atlas `contactFrame`, `reach` y `frameCount` de cada golpe y calcula `PLAYER.attackRange` (muta los objetos de `config.js`).
 - `UIScene` corre en paralelo y no se ve afectada por el zoom/corrimiento de la cámara del juego. Se comunica solo por eventos en `game.events`: `hud`, `mode`, `hurt`, `finisher`.
 - `Enemy` es una máquina de estados (`approach → attack → recover`, `hurt`, `dead`) dibujada con Graphics (placeholder). Por lado hacen fila: `GameScene.update` ordena por distancia y solo el primero puede atacar.
 - `systems/Background.js`: capas con `scrollFactor` distinto; el parallax sale de que la cámara se corre hacia el lado del último ataque (`CAMERA.shift`). El zoom fija la altura `CAMERA.focusY` ajustando `scrollY`.
@@ -31,7 +33,7 @@ Plataforma: navegador (PC y celular), horizontal 1920x1080 con `Phaser.Scale.FIT
 ## Assets
 
 - Animaciones actuales (de `anim/prototipo2/assets`, sourceSize 477x428, frames `nombre_000`): `idle` (loop 12fps), `walk_start`/`walk`/`walk_end` (24fps, caminata a 220 px/s para que no patinen los pies), `jab`, `cross`, `upper1` (exagerado), `upper2` (realista), `kick1` (frontal), `kick2` (circular), `kickfin` (giratoria), todas a 24fps.
-- El frame de contacto de cada golpe se midió como el frame de mayor extensión (`spriteSourceSize.x + w`) en el atlas: jab 4, cross 4, upper1 16, upper2 13, kick1 10, kick2 15, kickfin 26. Si se re-exportan, volver a medirlo y ajustar `contactFrame`/`startFrame` en `STRIKES`.
+- Frame de contacto = frame de mayor extensión (`spriteSourceSize.x + w`); se mide solo al cargar. Valores actuales: jab 4 (alcance 205 px desde los pies), cross 4 (215), upper1 16 (228), upper2 13 (170), kick1 10 (319), kick2 15 (322), kickfin 26 (327).
 - `anim/idle|jab|kick` (PNG sueltos) y `anim/prototipo` son la primera exportación, ya reemplazada. Los `.mov` de `anim/` son videos fuente y están en `.gitignore`.
 - **Pivote**: `pivot` de `duki_anims.json` (≈0.308, 0.984) cae en los pies. El sprite mira a la derecha; al espejar con `setFlipX` hay que usar origin `1 - pivot.x`, si no el personaje salta de lugar.
 - `modelos/`: hojas de referencia de estilo (no se usan en el juego). Solo el atuendo floral tiene animaciones.
@@ -40,11 +42,13 @@ Plataforma: navegador (PC y celular), horizontal 1920x1080 con `Phaser.Scale.FIT
 ## Diseño acordado (fuente de verdad para el gameplay)
 
 - **Vidas**: 3. Cada golpe enemigo que conecta quita una. Al llegar a 0 → game over → reiniciar el loop.
-- **Ataque del jugador**: cada toque es un golpe. La **distancia** elige el tipo (enemigo cerca → puños, lejos → patadas) y el **timing** entre toques encadena las variantes (jab/cross, frontal/circular); esperar demasiado reinicia la cadena.
-- **Remates**: si el golpe va a matar y es el 3º o más de la cadena, sale uppercut (puño, versión 1 o 2 al azar) o patada giratoria, con cámara lenta para el resto del mundo, zoom y franjas de cine.
-- **Alcance**: hay una zona de alcance a cada lado. Si el enemigo está apenas más lejos (`stepRange`), Duki da un paso, pega y vuelve al centro. Si no hay nadie, el golpe sale al aire y el jugador queda vulnerable un instante (castigo).
-- **Impacto sincronizado**: cada golpe saltea parte de la preparación para llegar al contacto en ~0,1 s, y el daño se aplica en el frame de contacto (no al tocar), con el enemigo congelado mientras tanto. La animación nunca bloquea el siguiente toque. El empujón se limita para que el enemigo no salga del alcance.
-- **Entrada**: al empezar cada partida Duki entra caminando hasta el centro; los enemigos aparecen recién después.
+- **Ataque del jugador**: cada toque es un golpe. La **distancia** elige el tipo (enemigo cerca → puños, lejos → patadas); cada tipo **alterna** siempre sus variantes (jab/cross = una mano y la otra; frontal/circular); el **timing** entre toques arma la cadena que habilita el remate.
+- **Remates**: si el golpe va a matar y es el 3º o más de la cadena, sale uppercut (puño, versión 1 o 2 al azar) o patada giratoria. Se ven **completos**, con el resto del mundo en cámara lenta, zoom y franjas de cine, y el jugador no puede recibir golpes. La patada giratoria vuela a todos los enemigos pegados detrás del primero.
+- **Alcance**: cada golpe tiene su alcance real (medido del atlas). Si el enemigo queda lejos para ese golpe, Duki da un paso corto (máx. `COMBO.maxStep`) y vuelve al centro; si queda demasiado cerca, el enemigo se corre un poco hacia atrás. Si no hay nadie, el golpe sale al aire y el jugador queda vulnerable un instante (castigo).
+- **Impacto sincronizado**: no se saltean frames: la animación se **acelera** hasta el contacto (`contactTime`, ~0,07-0,09 s) y después sigue a `recoverSpeed`; así los frames quedan para la cámara lenta. El daño se aplica en el frame de contacto, con el enemigo congelado mientras tanto. La animación nunca bloquea el siguiente toque. El empujón se limita para que el enemigo no salga del alcance.
+- **Sin entrada caminando**: Duki arranca en el centro. Las animaciones `walk*` están cargadas pero sin uso.
+- **Golpe al aire**: solo castigo de tiempo, sin oscurecer al personaje. Al perder una vida parpadea rápido y es invulnerable exactamente ese tiempo.
+- **Zoom inicial** 1.12 (`CAMERA.baseZoom`).
 - **Enemigos**: personas hostiles que entran caminando o corriendo directo hacia el jugador; al llegar pegan, y el tiempo de su golpe es el de una piña/patada natural (sin "carga" telegrafiada aparte). Golpearlos durante ese tiempo los interrumpe.
 - **Categorías de enemigo** por resistencia: normales mueren con 2-3 golpes; otras categorías con el doble o el triple. Cada golpe los empuja un poco hacia atrás. Valores a balancear jugando.
 - **Dificultad progresiva**: cada vez menos tiempo entre apariciones, enemigos más rápidos y más duros.

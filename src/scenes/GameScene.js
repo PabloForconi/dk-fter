@@ -6,7 +6,7 @@ import { createBackground } from '../systems/Background.js';
 import Player from '../entities/Player.js';
 import Enemy from '../entities/Enemy.js';
 
-// Modos: 'ready' (pantalla de inicio) · 'intro' (Duki entra caminando) · 'playing' · 'over'
+// Modos: 'ready' (pantalla de inicio) · 'playing' · 'over'
 export default class GameScene extends Phaser.Scene {
   constructor() { super('game'); }
 
@@ -17,7 +17,7 @@ export default class GameScene extends Phaser.Scene {
     this.best = Number(localStorage.getItem(SCORE.bestKey) || 0);
     this.camX = 0;
     this.camSide = 0;
-    this.baseZoom = 1;
+    this.baseZoom = CAMERA.baseZoom;
     this.camPunch = 0;
     this.camHurt = 0;
     this.lastInputAt = 0;
@@ -53,9 +53,9 @@ export default class GameScene extends Phaser.Scene {
     this.invulnUntil = 0;
     this.freezeUntil = 0;
     this.spawnTimer = 0.8;
-    this.whiffing = false;
+    this.alt = { punch: -1, kick: -1 };  // alternancia de variantes por tipo
     this.pending = null;      // golpe en vuelo: { target, strike, at, stepped }
-    this.slowUntil = 0;       // cámara lenta de remate
+    this.slowUntil = 0;       // cámara lenta de remate (dura toda la animación del remate)
     this.finisherActive = false;
     this.player.reset();
     this.emitHud();
@@ -66,20 +66,14 @@ export default class GameScene extends Phaser.Scene {
     this.game.events.emit('mode', mode, this.hud());
   }
 
-  startIntro() {
-    this.setMode('intro');
-    this.player.walkIn(() => { if (this.mode === 'intro') this.setMode('playing'); });
-  }
-
   // side: -1 izquierda, +1 derecha, 0 solo para empezar/reintentar
   onInput(side) {
     const t = this.now();
-    if (this.mode === 'ready') { this.startIntro(); return; }
+    if (this.mode === 'ready') { this.setMode('playing'); return; }
     if (this.mode === 'over') {
-      if (t >= this.overAt + 0.8) { this.resetRun(); this.startIntro(); }
+      if (t >= this.overAt + 0.8) { this.resetRun(); this.setMode('playing'); }
       return;
     }
-    if (this.mode !== 'playing') return;
     if (side === 0 || t < this.recoverUntil || this.finisherActive) return;
 
     // Si el golpe anterior todavía no llegó al contacto, se resuelve ya
@@ -89,53 +83,56 @@ export default class GameScene extends Phaser.Scene {
     this.camSide = side;
     this.player.face(side);
 
-    let target = this.findTarget(side, PLAYER.attackRange);
-    let stepped = false;
+    const target = this.findTarget(side);
     if (!target) {
-      target = this.findTarget(side, PLAYER.stepRange);
-      stepped = !!target;
-    }
-    if (!target) {
-      this.player.strike(STRIKES.jab);
+      this.player.strike(STRIKES.jab, STRIKES.jab.contactTime);
       this.whiff(t);
       this.emitHud();
       return;
     }
 
-    // Distancia elige el tipo, timing encadena la variante
-    const type = stepped || target.dist() > COMBO.punchReach ? 'kick' : 'punch';
+    // La distancia elige el tipo; cada tipo alterna sus variantes; el timing arma la cadena
+    const type = target.front() < COMBO.punchFront ? 'punch' : 'kick';
     this.chainIdx = t - this.chainLast < COMBO.chainWindow ? this.chainIdx + 1 : 0;
     this.chainLast = t;
-    let strike = STRIKES[CHAINS[type][this.chainIdx % CHAINS[type].length]];
+    let strike = STRIKES[CHAINS[type][this.alt[type] = (this.alt[type] + 1) % CHAINS[type].length]];
 
     const willKill = target.hp - strike.damage <= 0;
-    const finisher = willKill && this.chainIdx + 1 >= COMBO.finisherFrom;
-    if (finisher) strike = STRIKES[Phaser.Utils.Array.GetRandom(FINISHERS[type])];
-
-    const delay = (strike.contactFrame - strike.startFrame) / (24 * strike.speed);
-    if (stepped) {
-      // Paso: queda a distancia de patada del enemigo
-      const reach = PLAYER.attackRange - 40;
-      this.player.stepTo(target.x - side * reach, Math.min(delay * 1000, 110));
+    if (willKill && this.chainIdx + 1 >= COMBO.finisherFrom) {
+      strike = STRIKES[Phaser.Utils.Array.GetRandom(FINISHERS[type])];
     }
-    this.player.strike(strike);
-    target.locked = true;
-    this.pending = { target, strike, at: t + delay, stepped };
 
-    if (finisher) {
+    const windup = strike.finisher ? strike.contactFrame / (24 * strike.speed) : strike.contactTime;
+
+    // Que el puño o el pie calce justo en el frente del enemigo:
+    // primero Duki da un paso corto, y lo que falte (o sobre) lo absorbe el enemigo.
+    const gap = target.front() - (strike.reach - COMBO.overlap);
+    const step = Phaser.Math.Clamp(gap, 0, COMBO.maxStep);
+    const rest = Phaser.Math.Clamp(gap - step, -COMBO.maxPushBack, COMBO.enemySlack);
+    const moveTime = Math.min(windup, step / COMBO.stepSpeed) * 1000;
+    if (step > 1) this.player.stepTo(PLAYER_X + side * step, moveTime);
+    if (Math.abs(rest) > 1) target.slideBy(rest, Math.max(40, windup * 1000 * 0.8));
+
+    this.player.strike(strike, windup);
+    target.locked = true;
+    this.pending = { target, strike, at: t + windup, stepped: step > 1 };
+
+    if (strike.finisher) {
+      // El remate se ve completo; mientras dura, el mundo va lento y no te pueden pegar
+      const total = strike.frameCount / (24 * strike.speed);
       this.finisherActive = true;
-      this.invulnUntil = Math.max(this.invulnUntil, t + delay + COMBO.slowmoTail + 0.2);
-      this.slowUntil = t + delay + COMBO.slowmoTail;
-      this.game.events.emit('finisher');
+      this.slowUntil = t + total;
+      this.invulnUntil = Math.max(this.invulnUntil, t + total + 0.3);
+      this.game.events.emit('finisher', total);
     }
   }
 
-  findTarget(side, range) {
+  // El enemigo más cercano de ese lado al que algún golpe puede llegar (con paso incluido)
+  findTarget(side) {
     let best = null;
     for (const e of this.enemies) {
       if (!e.alive || e.side !== side) continue;
-      const d = e.dist();
-      if (d <= range && (!best || d < best.dist())) best = e;
+      if (e.dist() <= PLAYER.attackRange && (!best || e.dist() < best.dist())) best = e;
     }
     return best;
   }
@@ -144,11 +141,30 @@ export default class GameScene extends Phaser.Scene {
   resolveHit() {
     const { target, strike, stepped } = this.pending;
     this.pending = null;
-    this.finisherActive = false;
-    if (stepped) this.player.returnHome(strike.finisher ? 250 : 90);
+    this.player.afterContact();
+    if (stepped) this.player.returnHome(strike.finisher ? 400 : 90);
     if (!target.alive) return;
 
-    const t = this.now();
+    // La patada giratoria se lleva a todos los que estén pegados detrás del primero
+    const victims = [target];
+    if (strike.sweep) {
+      for (const e of this.enemies) {
+        if (e !== target && e.alive && e.side === target.side && e.dist() - target.dist() <= COMBO.sweepExtra) victims.push(e);
+      }
+    }
+    victims.forEach((v, i) => this.hitEnemy(v, strike, i));
+
+    const heavy = strike.type === 'kick' || strike.finisher;
+    this.freezeUntil = this.now() + CAMERA.hitstop * (heavy ? 1.6 : 1);
+    this.camPunch = CAMERA.punchZoom * (strike.finisher ? 3 : heavy ? 1.6 : 1);
+    if (strike.finisher) this.cameras.main.shake(220, 0.01);
+    else if (heavy) this.cameras.main.shake(90, 0.004);
+    if (strike.finisher) this.popup(PLAYER_X, FLOOR_Y - 520, victims.length > 1 ? '¡REMATE x' + victims.length + '!' : '¡REMATE!', '#ff7aa8', 64);
+    this.emitHud();
+  }
+
+  hitEnemy(target, strike, order) {
+    target.locked = false;
     this.combo++;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
     const mult = this.mult();
@@ -163,17 +179,10 @@ export default class GameScene extends Phaser.Scene {
       this.kills++;
       this.score += target.type.score * mult;
       this.enemies = this.enemies.filter((e) => e !== target);
-      this.popup(target.x, hy - 120, '+' + target.type.score * mult, '#ffd166', 46);
+      this.time.delayedCall(order * 60, () => this.popup(target.x, hy - 120, '+' + target.type.score * mult, '#ffd166', 46));
     }
-
     const heavy = strike.type === 'kick' || strike.finisher;
-    this.freezeUntil = t + CAMERA.hitstop * (heavy ? 1.6 : 1);
-    this.camPunch = CAMERA.punchZoom * (strike.finisher ? 3 : heavy ? 1.6 : 1);
-    if (strike.finisher) this.cameras.main.shake(220, 0.01);
-    else if (heavy || killed) this.cameras.main.shake(90, 0.004);
     this.sparks(hx, hy, heavy ? 0xffd166 : 0xffffff, strike.finisher ? 24 : heavy ? 14 : 8);
-    if (strike.finisher) this.popup(PLAYER_X, FLOOR_Y - 520, '¡REMATE!', '#ff7aa8', 64);
-    this.emitHud();
   }
 
   whiff(t) {
@@ -181,8 +190,6 @@ export default class GameScene extends Phaser.Scene {
     this.recoverUntil = t + PLAYER.whiffRecovery;
     this.chainLast = -99;
     this.combo = 0;
-    this.whiffing = true;
-    this.player.setWhiff(true);
     this.popup(this.player.sprite.x, FLOOR_Y - 460, '¡AL AIRE!', '#9aa3c7', 38);
   }
 
@@ -277,10 +284,7 @@ export default class GameScene extends Phaser.Scene {
     }
 
     this.player.update(dt);
-    if (this.whiffing && t >= this.recoverUntil) {
-      this.whiffing = false;
-      this.player.setWhiff(false);
-    }
+    if (this.finisherActive && !slow && !this.pending) this.finisherActive = false;
 
     this.updateCamera(dt, t, slow);
   }
@@ -294,7 +298,7 @@ export default class GameScene extends Phaser.Scene {
     this.camPunch = Math.max(0, this.camPunch - CAMERA.punchDecay * dt);
     this.camHurt = Math.max(0, this.camHurt - CAMERA.hurtDecay * dt);
     const comboZoom = Math.min(CAMERA.comboZoomMax, this.combo * CAMERA.comboZoomPer);
-    const target = 1 + comboZoom
+    const target = CAMERA.baseZoom + comboZoom
       + (this.mode === 'over' ? CAMERA.gameOverZoom : 0)
       + (slow || this.finisherActive ? CAMERA.finisherZoom : 0);
     const k = slow || this.finisherActive ? 0.85 : 0.97;   // al rematar el zoom entra más rápido

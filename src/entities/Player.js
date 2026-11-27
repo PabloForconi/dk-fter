@@ -1,6 +1,6 @@
-import { FLOOR_Y, PLAYER_X, PLAYER, PIVOT_FALLBACK } from '../config.js';
+import { FLOOR_Y, PLAYER_X, PLAYER, PIVOT_FALLBACK, ANIM_FPS } from '../config.js';
 
-// Duki. Modos: 'idle' · 'strike' · 'walkStart' · 'walk' · 'walkEnd' (entrada caminando)
+// Duki: siempre en el centro, salvo el paso corto para alcanzar a un enemigo.
 export default class Player {
   constructor(scene) {
     this.scene = scene;
@@ -10,23 +10,9 @@ export default class Player {
     this.sprite = scene.add.sprite(PLAYER_X, FLOOR_Y, 'duki', 'idle_000')
       .setScale(PLAYER.scale)
       .setDepth(10);
-    this.mode = 'idle';
     this.face(1);
     this.sprite.play('idle');
-    this.sprite.on('animationcomplete', (anim) => this.onAnimEnd(anim.key));
-  }
-
-  onAnimEnd(key) {
-    if (key === 'walk_start' && this.mode === 'walkStart') { this.mode = 'walk'; this.sprite.play('walk'); return; }
-    if (key === 'walk_end' && this.mode === 'walkEnd') {
-      this.mode = 'idle';
-      this.sprite.play('idle');
-      const done = this.onWalkDone;
-      this.onWalkDone = null;
-      if (done) done();
-      return;
-    }
-    if (this.mode === 'strike') { this.mode = 'idle'; this.sprite.play('idle'); }
+    this.sprite.on('animationcomplete', (anim) => { if (anim.key !== 'idle') this.sprite.play('idle'); });
   }
 
   face(dir) {
@@ -36,13 +22,20 @@ export default class Player {
     this.sprite.setOrigin(dir < 0 ? 1 - this.pivot.x : this.pivot.x, this.pivot.y);
   }
 
-  strike(strike) {
-    // Cada toque reinicia la animación: el input nunca espera a que termine el golpe anterior
-    this.mode = 'strike';
-    this.sprite.play({ key: strike.key, startFrame: strike.startFrame, timeScale: strike.speed });
+  // Golpe normal: la animación completa, acelerada para llegar al contacto en 'windup' segundos.
+  // Después del contacto (afterContact) sigue a recoverSpeed. Remate: completo a strike.speed.
+  // Cada toque reinicia la animación: el input nunca espera a que termine el golpe anterior.
+  strike(strike, windup) {
+    const speed = strike.finisher ? strike.speed : strike.contactFrame / (ANIM_FPS * windup);
+    this.recoverSpeed = strike.finisher ? strike.speed : strike.recoverSpeed;
+    this.sprite.play({ key: strike.key, timeScale: speed });
   }
 
-  // Paso rápido hacia un enemigo que quedó apenas fuera de alcance
+  afterContact() {
+    if (this.sprite.anims.isPlaying) this.sprite.anims.timeScale = this.recoverSpeed;
+  }
+
+  // Paso rápido hacia un enemigo que quedó un poco lejos
   stepTo(x, duration) {
     this.moveTween?.stop();
     this.moveTween = this.scene.tweens.add({ targets: this.sprite, x, duration, ease: 'Quad.out' });
@@ -54,48 +47,28 @@ export default class Player {
     this.moveTween = this.scene.tweens.add({ targets: this.sprite, x: PLAYER_X, delay, duration: 160, ease: 'Quad.inOut' });
   }
 
-  // Entrada caminando desde la izquierda hasta el centro
-  walkIn(onDone) {
-    const tw = this.scene.tweens;
-    tw.killTweensOf(this.sprite);
-    this.sprite.setAlpha(1).clearTint();
-    this.sprite.x = PLAYER_X - PLAYER.introFrom;
-    this.face(1);
-    this.mode = 'walkStart';
-    this.onWalkDone = onDone;
-    this.sprite.play('walk_start');
-  }
-
-  update(dt) {
-    // Solo se desplaza en el ciclo de caminata (en el arranque, a mitad de velocidad)
-    const k = this.mode === 'walk' ? 1 : this.mode === 'walkStart' ? 0.5 : 0;
-    if (k) {
-      this.sprite.x = Math.min(PLAYER_X, this.sprite.x + PLAYER.walkSpeed * k * dt);
-      if (this.sprite.x >= PLAYER_X) { this.mode = 'walkEnd'; this.sprite.play('walk_end'); }
-    }
+  update() {
     this.shadow.x = this.sprite.x;
   }
 
-  setWhiff(on) {
-    if (on) this.sprite.setTint(0x7d84a8);
-    else this.sprite.clearTint();
-  }
-
   hurt(invulnSeconds) {
-    const tw = this.scene.tweens;
     this.sprite.setTint(0xff5555);
     this.scene.time.delayedCall(140, () => this.sprite.clearTint());
-    // Parpadeo mientras dura la invulnerabilidad
-    const blinks = Math.max(1, Math.round(invulnSeconds / 0.14));
-    tw.add({ targets: this.sprite, alpha: 0.35, duration: 70, yoyo: true, repeat: blinks - 1, onComplete: () => this.sprite.setAlpha(1) });
+    // Parpadeo rápido durante toda la invulnerabilidad
+    this.blinkTween?.stop();
+    const half = PLAYER.blinkPeriod * 500;
+    const blinks = Math.max(1, Math.round(invulnSeconds / PLAYER.blinkPeriod));
+    this.blinkTween = this.scene.tweens.add({
+      targets: this.sprite, alpha: 0.2, duration: half, yoyo: true, repeat: blinks - 1,
+      onComplete: () => this.sprite.setAlpha(1), onStop: () => this.sprite.setAlpha(1),
+    });
   }
 
   reset() {
-    this.scene.tweens.killTweensOf(this.sprite);
+    this.moveTween?.stop();
+    this.blinkTween?.stop();
     this.sprite.setAlpha(1).clearTint();
     this.sprite.x = PLAYER_X;
-    this.mode = 'idle';
-    this.onWalkDone = null;
     this.face(1);
     this.sprite.play('idle');
   }
