@@ -18,6 +18,9 @@ export default class GameScene extends Phaser.Scene {
     this.best = Number(localStorage.getItem(SCORE.bestKey) || 0);
     this.camX = 0;
     this.camSide = 0;
+    this.slowZoom = 0;
+    this.slowTilt = 0;
+    this.slowSide = 0;
     this.baseZoom = CAMERA.introZoom;
     this.camPunch = 0;
     this.camHurt = 0;
@@ -136,9 +139,21 @@ export default class GameScene extends Phaser.Scene {
       this.finisherActive = true;
       this.slowUntil = t + total;
       this.invulnUntil = Math.max(this.invulnUntil, t + total + 0.3);
+      this.startSlowCam(side);
       this.game.events.emit('finisher', total);
       sound.slowmo(total);
     }
+  }
+
+  // Cámara lenta: cuanto más enemigos en pantalla, más se acerca; inclinación al azar
+  startSlowCam(side) {
+    const C = CAMERA;
+    const n = this.enemies.filter((e) => e.alive && e.dist() < W / 2 / this.cameras.main.zoom).length;
+    const crowd = Phaser.Math.Clamp((n - 1) / (C.slowZoomCrowd - 1), 0, 1);
+    this.slowZoom = Phaser.Math.Linear(C.slowZoomMin, C.slowZoomMax, crowd) + Phaser.Math.FloatBetween(-1, 1) * C.slowZoomRandom;
+    const tilt = Phaser.Math.Linear(C.slowTiltMin, C.slowTiltMax, Math.min(1, crowd + Math.random() * 0.4));
+    this.slowTilt = Phaser.Math.DegToRad(tilt) * (Math.random() < 0.5 ? -1 : 1);
+    this.slowSide = side;
   }
 
   startIntro() {
@@ -171,6 +186,8 @@ export default class GameScene extends Phaser.Scene {
     this.finisherActive = true;
     this.slowUntil = t + total;
     this.invulnUntil = Math.max(this.invulnUntil, t + total + 0.3);
+    this.camSide = 0;
+    this.startSlowCam(0);
     this.game.events.emit('finisher', total);
     this.game.events.emit('power');
     sound.slowmo(total);
@@ -365,14 +382,16 @@ export default class GameScene extends Phaser.Scene {
     const cam = this.cameras.main;
     if (t - this.lastInputAt > CAMERA.idleReturn) this.camSide = 0;
     const lerp = 1 - Math.pow(1 - CAMERA.shiftLerp, dt * 60);
-    this.camX += (this.camSide * CAMERA.shift - this.camX) * lerp;
+    const slowCam = slow || this.finisherActive;
+    const shiftTarget = slowCam ? this.slowSide * CAMERA.slowShift : this.camSide * CAMERA.shift;
+    this.camX += (shiftTarget - this.camX) * (slowCam ? 1 - Math.pow(1 - 0.15, dt * 60) : lerp);
 
     this.camPunch = Math.max(0, this.camPunch - CAMERA.punchDecay * dt);
     this.camHurt = Math.max(0, this.camHurt - CAMERA.hurtDecay * dt);
     const comboZoom = Math.min(CAMERA.comboZoomMax, this.combo * CAMERA.comboZoomPer);
     const target = CAMERA.baseZoom + comboZoom
       + (this.mode === 'over' ? CAMERA.gameOverZoom : 0)
-      + (slow || this.finisherActive ? CAMERA.finisherZoom : 0);
+      + (slowCam ? this.slowZoom : 0);
     if (this.mode === 'ready') {
       this.baseZoom = CAMERA.introZoom;
     } else if (this.mode === 'intro') {
@@ -380,12 +399,15 @@ export default class GameScene extends Phaser.Scene {
       const p = Phaser.Math.Clamp((t - this.introStart) / CAMERA.introTime, 0, 1);
       this.baseZoom = Phaser.Math.Linear(CAMERA.introZoom, CAMERA.baseZoom, Phaser.Math.Easing.Cubic.InOut(p));
     } else {
-      const k = slow || this.finisherActive ? 0.85 : 0.97;   // al rematar el zoom entra más rápido
+      const k = slowCam ? CAMERA.slowLerp : 0.97;   // al rematar el zoom entra más rápido
       this.baseZoom += (target - this.baseZoom) * (1 - Math.pow(k, dt * 60));
     }
     const zoom = this.baseZoom + this.camPunch + this.camHurt;
 
     cam.setZoom(zoom);
+    // Inclinación dramática durante la cámara lenta
+    const tiltTarget = slowCam ? this.slowTilt : 0;
+    cam.rotation += (tiltTarget - cam.rotation) * (1 - Math.pow(slowCam ? 0.9 : 0.85, dt * 60));
     cam.scrollX = this.camX;
     // Mantiene fija la altura del pecho al hacer zoom, así los pies no se van de cuadro
     cam.scrollY = (CAMERA.focusY - H / 2) * (1 - 1 / zoom);

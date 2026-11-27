@@ -134,6 +134,15 @@ export const CAMERA = {
   comboZoomPer: 0.0025,
   comboZoomMax: 0.08,
   gameOverZoom: 0.1,
-  finisherZoom: 0.12, // acercamiento durante un remate
+  // Cámara lenta (remate o poder): zoom extra según cuántos enemigos hay en pantalla
+  // (más enemigos -> más cerca), con algo de azar para que no sea siempre igual, e inclinación.
+  slowZoomMin: 0.16,      // con 1 enemigo
+  slowZoomMax: 0.4,       // con slowZoomCrowd o más
+  slowZoomCrowd: 6,
+  slowZoomRandom: 0.06,   // ± azar
+  slowTiltMin: 2,         // grados
+  slowTiltMax: 7,
+  slowShift: 150,         // la cámara se corre hacia el lado del golpe
+  slowLerp: 0.85,         // qué tan rápido entra (más bajo = más rápido)
   hitstop: 0.055,     // congelado de enemigos al conectar
 };

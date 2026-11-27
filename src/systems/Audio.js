@@ -1,17 +1,19 @@
-// Sonido 100% sintetizado con Web Audio: música estilo trap + efectos de golpe.
+// Sonido 100% sintetizado con Web Audio: música techno dura estilo 90s + efectos de golpe.
 // No hay archivos de audio; cuando haya música/FX finales, se reemplazan estas funciones.
 // El navegador solo deja sonar audio después de un toque o tecla: unlock() se llama en el primer input.
 
 const BPM = 150;
 const STEP = 60 / BPM / 4;   // semicorchea
+const BARS = 8;              // largo del loop en compases
 
-// Progresión Am - F - C - G (una por compás) y raíces del 808
-const CHORDS = [[69, 72, 76], [65, 69, 72], [67, 72, 76], [67, 71, 74]];
-const BASS = [33, 29, 36, 31];
-const KICK = ['x.....x...x.....', 'x.....x...x..x..', 'x.....x...x.....', 'x..x..x...x.x...'];
-const CLAP = '....x.......x...';
-const HATS = ['x.x.x.x.x.x.x.x.', 'x.x.x.x.x.x.xxxx', 'x.x.x.x.x.x.x.x.', 'x.x.x.x.xxx.xrxr'];  // r = redoble de fusas
-const ARP = { 0: 0, 3: 1, 6: 2, 8: 1, 11: 2, 14: 0 };   // paso -> nota del acorde
+// Bombo en negras (four on the floor), bajo "rolling" en las semicorcheas que no son bombo,
+// línea ácida tipo 303 que se va abriendo a lo largo del loop, y stabs rave en la segunda mitad.
+const BASS_ROOT = [33, 33, 33, 33, 33, 33, 29, 31];          // La, ..., Fa, Sol
+const STAB = [[57, 60, 64], [57, 60, 64], [57, 60, 64], [57, 60, 64], [57, 60, 64], [57, 60, 64], [53, 57, 60], [55, 59, 62]];
+const STAB_STEPS = [0, 3, 6, 10, 13];
+const ACID = [45, 45, 57, null, 45, 60, 45, 55, 45, 45, 57, 58, 45, null, 55, 57];
+const ACID_ACCENT = [1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const ACID_SHIFT = [0, 0, 0, 0, 0, 0, -4, -2];                // sigue la armonía en los últimos compases
 
 const midi = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
@@ -38,7 +40,7 @@ class Sound {
     this.musicFilter.type = 'lowpass';
     this.musicFilter.frequency.value = 20000;
     this.music = ctx.createGain();
-    this.music.gain.value = 0.42;
+    this.music.gain.value = 0.5;
     this.music.connect(this.musicFilter).connect(this.master);
 
     // Eco para el arpegio
@@ -122,30 +124,87 @@ class Sound {
     while (this.nextTime < this.ctx.currentTime + 0.12) {
       this.playStep(this.step, this.nextTime);
       this.nextTime += STEP / this.tempo;
-      this.step = (this.step + 1) % 64;
+      this.step = (this.step + 1) % (16 * BARS);
     }
   }
 
   playStep(step, t) {
     const bar = Math.floor(step / 16), s = step % 16, p = this.pitch, m = this.music;
-    if (KICK[bar][s] === 'x') {
-      this.tone('sine', 170 * p, t, 0.35, 0.9, m, 45 * p, 0.08);
-      this.tone('sine', midi(BASS[bar]) * 1.5 * p, t, 0.55, 0.55, this.shaper, midi(BASS[bar]) * p, 0.03);
+    const second = bar >= BARS / 2;
+    const lastBar = bar === BARS - 1;
+
+    // Bombo duro y saturado en cada negra (se corta en el redoble del último compás)
+    if (s % 4 === 0 && !(lastBar && s >= 12)) {
+      this.tone('sine', 210 * p, t, 0.26, 1, this.shaper, 48 * p, 0.06);
+      this.hiss(t, 0.008, 0.5, m, 'highpass', 4000);
     }
-    if (CLAP[s] === 'x') {
-      for (let i = 0; i < 3; i++) this.hiss(t + i * 0.011, 0.03, 0.35, m, 'bandpass', 1400, 0.9);
-      this.hiss(t + 0.03, 0.16, 0.3, m, 'bandpass', 1300, 0.7);
+    // Bajo rolling: las tres semicorcheas entre bombos
+    if (s % 4 !== 0) this.pluck('sawtooth', midi(BASS_ROOT[bar]) * p, t, 0.07, 0.3, 380, m);
+
+    // Hats: cerrados en semicorcheas, abiertos en el contratiempo
+    this.hiss(t, 0.022, s % 2 ? 0.08 : 0.05, m, 'highpass', 9000);
+    if (s % 4 === 2) this.hiss(t, 0.1, 0.2, m, 'highpass', 6500);
+
+    // Aplauso en 2 y 4; redoble de aplausos que sube en la segunda mitad del último compás
+    if (s === 4 || s === 12) this.clap(t, 0.4);
+    if (lastBar && s >= 8) this.clap(t, 0.12 + (s - 8) * 0.04);
+
+    // Platillo al empezar cada mitad
+    if (s === 0 && (bar === 0 || bar === BARS / 2)) this.hiss(t, 1.2, 0.16, m, 'highpass', 5000);
+
+    // Línea ácida: el filtro se abre de a poco en el loop
+    const n = ACID[s];
+    if (n !== null) {
+      const open = 0.45 + 0.75 * (bar / (BARS - 1));
+      this.acid(midi(n + ACID_SHIFT[bar]) * p, t, ACID_ACCENT[s], open);
     }
-    const h = HATS[bar][s];
-    if (h === 'x') this.hiss(t, 0.035, s % 4 === 0 ? 0.2 : 0.13, m, 'highpass', 7500);
-    else if (h === 'r') { this.hiss(t, 0.02, 0.14, m, 'highpass', 7500); this.hiss(t + STEP / this.tempo / 2, 0.02, 0.12, m, 'highpass', 7500); }
-    if (s in ARP) {
-      const note = CHORDS[bar][ARP[s]] + (s === 8 ? 12 : 0);
-      const out = this.tone('triangle', midi(note) * p, t, 0.22, 0.13, m);
-      const send = this.ctx.createGain();
-      send.gain.value = 0.5;
-      out.connect(send).connect(this.delay);
+
+    // Stabs rave en la segunda mitad
+    if (second && STAB_STEPS.includes(s)) {
+      for (const note of STAB[bar]) {
+        for (const det of [-8, 8]) {
+          const out = this.pluck('sawtooth', midi(note + 12) * p * Math.pow(2, det / 1200), t, 0.16, 0.05, 2600, m);
+          const send = this.ctx.createGain();
+          send.gain.value = 0.35;
+          out.connect(send).connect(this.delay);
+        }
+      }
     }
+  }
+
+  // Oscilador con filtro pasabajos fijo
+  pluck(type, freq, t, decay, peak, cutoff, dest) {
+    const o = this.ctx.createOscillator(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    f.type = 'lowpass';
+    f.frequency.value = cutoff;
+    this.env(g, t, peak, decay);
+    o.connect(f).connect(g).connect(dest);
+    o.start(t);
+    o.stop(t + decay + 0.05);
+    return g;
+  }
+
+  // Voz tipo 303: diente de sierra con filtro resonante que se cierra rápido
+  acid(freq, t, accent, open) {
+    const o = this.ctx.createOscillator(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.value = freq;
+    f.type = 'lowpass';
+    f.Q.value = accent ? 18 : 12;
+    const top = (accent ? 3400 : 1700) * open;
+    f.frequency.setValueAtTime(top, t);
+    f.frequency.exponentialRampToValueAtTime(220, t + (accent ? 0.16 : 0.1));
+    this.env(g, t, accent ? 0.16 : 0.1, 0.13);
+    o.connect(f).connect(g).connect(this.shaper);
+    o.start(t);
+    o.stop(t + 0.2);
+  }
+
+  clap(t, peak) {
+    for (let i = 0; i < 3; i++) this.hiss(t + i * 0.01, 0.025, peak, this.music, 'bandpass', 1500, 0.9);
+    this.hiss(t + 0.03, 0.12, peak * 0.8, this.music, 'bandpass', 1300, 0.7);
   }
 
   // 'normal' · 'slow' (cámara lenta) · 'muffled' (game over)
