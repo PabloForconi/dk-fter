@@ -44,12 +44,17 @@ export default class UIScene extends Phaser.Scene {
     this.barTop = this.add.rectangle(W / 2, 0, W, CINE_H, 0x000000).setOrigin(0.5, 0).setScale(1, 0).setDepth(4);
     this.barBottom = this.add.rectangle(W / 2, H, W, CINE_H, 0x000000).setOrigin(0.5, 1).setScale(1, 0).setDepth(4);
 
-    // Pantallas de inicio y game over
-    this.dim = this.add.rectangle(W / 2, H / 2, W, H, 0x05060c, 0.5);
-    this.title = txt(W / 2, 260, 'DUKI FIGHTER', 130, '#ffd166', { strokeThickness: 14 }).setOrigin(0.5);
-    this.sub = txt(W / 2, 450, '', 34, '#e6e9f5', { align: 'center', lineSpacing: 14 }).setOrigin(0.5);
-    this.cta = txt(W / 2, 690, '', 42, '#ffffff').setOrigin(0.5);
+    // Pantallas de inicio y game over (todo en un contenedor para poder fundirlo junto)
+    this.dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 1);
+    this.title = txt(W / 2, 330, 'DUKI FIGHTER', 120, '#ffd166', { strokeThickness: 14 }).setOrigin(0.5);
+    this.divider = this.add.rectangle(W / 2, 430, 520, 4, 0xffd166, 0.6);
+    this.sub = txt(W / 2, 560, '', 28, '#e6e9f5', { align: 'center', lineSpacing: 20, strokeThickness: 6 }).setOrigin(0.5);
+    this.cta = txt(W / 2, 770, '', 40, '#ffffff').setOrigin(0.5);
     this.tweens.add({ targets: this.cta, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
+    this.pcHint = txt(W / 2, 850, 'PC: FLECHAS O A / D  ·  ESPACIO = PODER  ·  M = SONIDO', 20, '#7d84a8', { strokeThickness: 0 }).setOrigin(0.5);
+    this.overlay = this.add.container(0, 0, [this.dim, this.title, this.divider, this.sub, this.cta, this.pcHint]).setDepth(8);
+
+    this.fightText = txt(W / 2, H / 2 - 60, 'FIGHT!', 220, '#ffd166', { strokeThickness: 20 }).setOrigin(0.5).setDepth(9).setVisible(false);
 
     // Versión siempre visible, para que todos sepan qué build están probando
     txt(W / 2, H - 16, __APP_VERSION__, 22, '#ffffff', { strokeThickness: 5 }).setOrigin(0.5, 1).setAlpha(0.45).setDepth(10);
@@ -111,21 +116,63 @@ export default class UIScene extends Phaser.Scene {
   }
 
   onMode(mode, h) {
+    const prev = this.mode;
+    this.mode = mode;
     const overlay = mode === 'ready' || mode === 'over';
-    for (const o of [this.dim, this.title, this.sub, this.cta]) o.setVisible(overlay);
     this.hints.setVisible(!overlay);
-    if (mode === 'ready') {
-      this.title.setText('DUKI FIGHTER');
-      this.sub.setText('Tocá la izquierda o la derecha de la pantalla\n(en PC: flechas o A / D) para pegarle a ese lado.\nCerca: piñas · lejos: patadas · encadená golpes para el remate.\nCon la barra de PODER llena, tocá los dos lados a la vez (PC: espacio).\nM: sonido sí / no');
-      this.cta.setText('TOCÁ PARA EMPEZAR');
-    } else if (mode === 'over') {
-      this.title.setText('GAME OVER');
-      this.sub.setText(
-        'Puntaje ' + h.score.toLocaleString('es-AR') + (h.newBest ? '   ¡NUEVO RÉCORD!' : '') +
-        '\nEnemigos ' + h.kills + '   ·   Mejor combo ' + h.maxCombo);
-      this.cta.setText('').setAlpha(1);
-      this.time.delayedCall(800, () => this.cta.setText('TOCÁ PARA REINTENTAR'));
+
+    if (mode === 'intro') {
+      // Al tocar: el negro y el texto se funden mientras la cámara se aleja
+      this.tweens.killTweensOf(this.overlay);
+      this.tweens.add({
+        targets: this.overlay, alpha: 0, duration: 650, ease: 'Quad.in',
+        onComplete: () => this.overlay.setVisible(false).setAlpha(1),
+      });
+      return;
     }
+    if (mode === 'playing') {
+      this.overlay.setVisible(false);
+      if (prev === 'intro') this.showFight();
+      return;
+    }
+
+    this.tweens.killTweensOf(this.overlay);
+    this.overlay.setVisible(true).setAlpha(1);
+    if (mode === 'ready') {
+      this.dim.setFillStyle(0x000000, 1);
+      this.title.setText('DUKI FIGHTER');
+      this.divider.setVisible(true);
+      this.sub.setText(
+        'TOCÁ IZQUIERDA O DERECHA PARA PEGAR\n' +
+        'CERCA: PIÑA  ·  LEJOS: PATADA\n' +
+        'ENCADENÁ GOLPES PARA REMATAR\n' +
+        'PODER LLENO: TOCÁ LOS DOS LADOS');
+      this.cta.setText('TOCÁ PARA EMPEZAR');
+      this.pcHint.setVisible(true);
+    } else if (mode === 'over') {
+      this.dim.setFillStyle(0x000000, 0.6);
+      this.title.setText('GAME OVER');
+      this.divider.setVisible(true);
+      this.sub.setText(
+        'PUNTAJE ' + h.score.toLocaleString('es-AR') + (h.newBest ? '  ·  ¡NUEVO RÉCORD!' : '') +
+        '\nENEMIGOS ' + h.kills + '  ·  MEJOR COMBO ' + h.maxCombo);
+      this.pcHint.setVisible(false);
+      this.cta.setText('');
+      this.time.delayedCall(800, () => { if (this.mode === 'over') this.cta.setText('TOCÁ PARA REINTENTAR'); });
+    }
+  }
+
+  // Cartel de FIGHT! cuando la cámara termina de alejarse
+  showFight() {
+    const f = this.fightText;
+    this.tweens.killTweensOf(f);
+    f.setVisible(true).setAlpha(0).setScale(2.6);
+    sound.fight();
+    this.tweens.add({ targets: f, alpha: 1, scale: 1, duration: 260, ease: 'Back.out' });
+    this.tweens.add({
+      targets: f, alpha: 0, scale: 1.35, delay: 750, duration: 300, ease: 'Quad.in',
+      onComplete: () => f.setVisible(false),
+    });
   }
 
   // Golpe recibido: destello rojo fuerte en toda la pantalla, dos pulsos

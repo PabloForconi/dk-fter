@@ -279,6 +279,15 @@ class Sound {
     [76, 81, 88].forEach((n, i) => this.tone('triangle', midi(n), t + i * 0.07, 0.25, 0.22, this.sfxBus));
   }
 
+  // Golpe de "FIGHT!": bombo enorme, ráfaga de ruido y acorde
+  fight() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, b = this.sfxBus;
+    this.tone('sine', 220, t, 0.6, 1, b, 38, 0.18);
+    this.hiss(t, 0.5, 0.5, b, 'lowpass', 6000, 1, 300);
+    for (const n of [57, 64, 69]) this.tone('sawtooth', midi(n), t, 0.45, 0.08, b);
+  }
+
   gameOver() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
