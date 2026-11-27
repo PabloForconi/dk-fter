@@ -143,6 +143,12 @@ export const CAMERA = {
   slowTiltMin: 2,         // grados
   slowTiltMax: 7,
   slowShift: 150,         // la cámara se corre hacia el lado del golpe
-  slowLerp: 0.85,         // qué tan rápido entra (más bajo = más rápido)
+  slowLerp: 0.85,
+  // Poder: se acerca durante la patada lenta, al impacto se aleja más que lo normal y vuelve
+  powerZoomIn: 0.38,      // extra sobre baseZoom mientras carga
+  powerZoomOut: 0.86,     // zoom (absoluto) al alejarse en el impacto
+  powerOutTime: 0.35,
+  powerHold: 0.6,
+  powerBackTime: 0.9,         // qué tan rápido entra (más bajo = más rápido)
   hitstop: 0.055,     // congelado de enemigos al conectar
 };

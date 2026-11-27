@@ -193,6 +193,16 @@ export default class Enemy {
     tw.killTweensOf(this.root);
     this.pips.clear();
     this.root.setDepth(11);
+    if (strike.power) {
+      // Poder: salen volando para todos lados, cada uno distinto
+      const R = Phaser.Math;
+      const dur = R.Between(900, 1300);
+      tw.add({ targets: this.root, x: this.root.x + this.side * R.Between(700, 1500), duration: dur, ease: 'Cubic.out' });
+      tw.add({ targets: this.body, y: -R.Between(250, 800), duration: dur * 0.45, ease: 'Quad.out', yoyo: true });
+      tw.add({ targets: this.body, angle: R.Between(-900, 900), duration: dur });
+      tw.add({ targets: this.root, alpha: 0, delay: dur * 0.6, duration: dur * 0.4, onComplete: () => this.destroy() });
+      return;
+    }
     const fly = 520 + strike.knockback * 2;
     const lift = strike.finisher ? (strike.type === 'punch' ? 420 : 240) : 160;  // el uppercut lo levanta más
     tw.add({ targets: this.root, x: this.root.x + this.side * fly, duration: strike.finisher ? 900 : 650, ease: 'Cubic.out' });

@@ -65,6 +65,7 @@ export default class GameScene extends Phaser.Scene {
     this.alt = { punch: -1, kick: -1 };  // alternancia de variantes por tipo
     this.pending = null;      // golpe en vuelo: { target, strike, at, stepped }
     this.slowUntil = 0;       // cámara lenta de remate (dura toda la animación del remate)
+    this.powerCam = null;
     this.finisherActive = false;
     this.player.reset();
     this.emitHud();
@@ -156,6 +157,22 @@ export default class GameScene extends Phaser.Scene {
     this.slowSide = side;
   }
 
+  // Zoom del poder: acercar -> (impacto) alejar de más -> sostener -> volver al zoom normal
+  powerZoom(t) {
+    const P = this.powerCam, C = CAMERA, E = Phaser.Math.Easing, L = Phaser.Math.Linear;
+    const inZoom = C.baseZoom + C.powerZoomIn;
+    if (t < P.contactAt) {
+      const p = Phaser.Math.Clamp((t - P.start) / (P.contactAt - P.start) * 1.6, 0, 1);
+      return L(P.from, inZoom, E.Cubic.Out(p));
+    }
+    const k = t - P.contactAt;
+    if (k < C.powerOutTime) return L(inZoom, C.powerZoomOut, E.Cubic.Out(k / C.powerOutTime));
+    if (k < C.powerOutTime + C.powerHold) return C.powerZoomOut;
+    const p = (k - C.powerOutTime - C.powerHold) / C.powerBackTime;
+    if (p >= 1) { this.powerCam = null; return C.baseZoom; }
+    return L(C.powerZoomOut, C.baseZoom, E.Cubic.InOut(p));
+  }
+
   startIntro() {
     this.introStart = this.now();
     this.baseZoom = CAMERA.introZoom;
@@ -188,7 +205,8 @@ export default class GameScene extends Phaser.Scene {
     this.invulnUntil = Math.max(this.invulnUntil, t + total + 0.3);
     this.camSide = 0;
     this.startSlowCam(0);
-    this.game.events.emit('finisher', total);
+    // Cámara propia del poder (sin franjas de cine): se acerca, y al impacto se aleja de más y vuelve
+    this.powerCam = { start: t, contactAt: t + windup, from: this.baseZoom };
     this.game.events.emit('power');
     sound.slowmo(total);
     this.emitHud();
@@ -197,16 +215,20 @@ export default class GameScene extends Phaser.Scene {
 
   powerBlast() {
     this.powerAt = null;
-    const reach = (W / 2) / this.cameras.main.zoom + 80;
+    const reach = (W / 2) / CAMERA.powerZoomOut + 80;   // todo lo que se ve con la cámara alejada
     const victims = this.enemies.filter((e) => e.alive && e.dist() <= reach);
-    victims.forEach((v, i) => this.hitEnemy(v, STRIKES.kickfin, i));
+    const blast = { ...STRIKES.kickfin, power: true };
+    victims.forEach((v, i) => this.hitEnemy(v, blast, i));
     for (const e of this.enemies) e.locked = false;
     this.power = 0;
+    // La acción lenta termina en el impacto: los enemigos salen volando a velocidad normal
+    this.slowUntil = this.now();
+    this.finisherActive = false;
+    sound.endSlowmo();
     sound.power();
     const ring = this.add.circle(this.player.sprite.x, FLOOR_Y - 200, 60).setStrokeStyle(18, 0xffd166, 1).setDepth(12);
     this.tweens.add({ targets: ring, scale: 14, alpha: 0, duration: 600, ease: 'Cubic.out', onComplete: () => ring.destroy() });
-    this.cameras.main.shake(400, 0.02);
-    this.camPunch = CAMERA.punchZoom * 4;
+    this.cameras.main.shake(450, 0.02);
     this.popup(PLAYER_X, FLOOR_Y - 540, victims.length > 1 ? '¡PODER x' + victims.length + '!' : '¡PODER!', '#ffd166', 72);
     this.game.events.emit('powerBlast');
     this.emitHud();
@@ -392,7 +414,9 @@ export default class GameScene extends Phaser.Scene {
     const target = CAMERA.baseZoom + comboZoom
       + (this.mode === 'over' ? CAMERA.gameOverZoom : 0)
       + (slowCam ? this.slowZoom : 0);
-    if (this.mode === 'ready') {
+    if (this.powerCam) {
+      this.baseZoom = this.powerZoom(t);
+    } else if (this.mode === 'ready') {
       this.baseZoom = CAMERA.introZoom;
     } else if (this.mode === 'intro') {
       // Arranque: de muy cerca a la distancia de juego
@@ -406,7 +430,7 @@ export default class GameScene extends Phaser.Scene {
 
     cam.setZoom(zoom);
     // Inclinación dramática durante la cámara lenta
-    const tiltTarget = slowCam ? this.slowTilt : 0;
+    const tiltTarget = slowCam || (this.powerCam && t < this.powerCam.contactAt) ? this.slowTilt : 0;
     cam.rotation += (tiltTarget - cam.rotation) * (1 - Math.pow(slowCam ? 0.9 : 0.85, dt * 60));
     cam.scrollX = this.camX;
     // Mantiene fija la altura del pecho al hacer zoom, así los pies no se van de cuadro

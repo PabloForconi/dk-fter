@@ -253,11 +253,16 @@ class Sound {
     this.hiss(t, 0.6, 0.25, b, 'bandpass', 2500, 2, 250);
     this.setMusicState('slow');
     clearTimeout(this.slowTimer);
-    this.slowTimer = setTimeout(() => {
-      const t2 = this.ctx.currentTime;
-      this.tone('sine', 80, t2, 0.35, 0.18, b, 600, 0.3);   // vuelve a velocidad normal
-      this.setMusicState('normal');
-    }, seconds * 1000);
+    this.slowTimer = setTimeout(() => this.endSlowmo(), seconds * 1000);
+  }
+
+  // Vuelve a velocidad normal (se llama solo al terminar, o antes si la acción lenta se corta)
+  endSlowmo() {
+    if (!this.ctx) return;
+    clearTimeout(this.slowTimer);
+    if (this.tempo === 1) return;
+    this.tone('sine', 80, this.ctx.currentTime, 0.35, 0.18, this.sfxBus, 600, 0.3);
+    this.setMusicState('normal');
   }
 
   power() {
