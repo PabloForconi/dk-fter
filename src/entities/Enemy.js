@@ -98,7 +98,9 @@ export default class Enemy {
       case 'approach': {
         const d = this.dist();
         if (d > stopDist + 0.5) {
-          const step = Math.min(this.speed * dt, d - stopDist);
+          // Embestida: el último tramo lo hacen corriendo (solo el primero de la fila)
+          const rush = isFront && d < ENEMY.rushDist ? ENEMY.rushMul : 1;
+          const step = Math.min(this.speed * rush * dt, d - stopDist);
           this.root.x -= this.side * step;
           const phase = this.t * this.speed / 45;
           this.body.y = -Math.abs(Math.sin(phase)) * 10;

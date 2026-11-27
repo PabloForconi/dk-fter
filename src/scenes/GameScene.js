@@ -317,7 +317,7 @@ export default class GameScene extends Phaser.Scene {
     this.camHurt = CAMERA.hurtZoom;
     this.game.events.emit('hurt');
     // Espacio para respirar: empuja a los que están encima
-    for (const e of this.enemies) if (e !== enemy && e.alive && e.dist() < 320) e.pushBack(140, 200);
+    for (const e of this.enemies) if (e !== enemy && e.alive && e.dist() < 320) e.pushBack(DIFFICULTY.hurtPushBack, 200);
     this.emitHud();
     if (this.lives <= 0) this.gameOver();
   }

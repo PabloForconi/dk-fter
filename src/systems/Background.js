@@ -100,12 +100,10 @@ export function createBackground(scene) {
     range.lineBetween(x, FLOOR_Y + 16, x - s * 14, FLOOR_Y + 16);
   }
 
-  // Primer plano: postes y bolsas que pasan por delante de todo
+  // Primer plano: bolsas abajo en las esquinas que pasan por delante de todo.
+  // Ojo: nada alto en esta capa cerca de los bordes; con la cámara alejada del poder (zoom < 1)
+  // entra en cuadro y se ve como franjas negras a los costados.
   const fg = layer(1.4, 20);
-  for (const px of [-160, W + 120]) {
-    fg.fillStyle(0x08070e).fillRect(px, -200, 46, H + 400);
-    fg.fillStyle(0x08070e).fillRect(px - 14, 980, 74, 120);
-  }
   fg.fillStyle(0x0b0a12).fillEllipse(140, 1090, 260, 120).fillEllipse(W - 60, 1095, 300, 110);
 
   // Bruma sobre el horizonte

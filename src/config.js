@@ -22,7 +22,7 @@ export const ANIM_LOOP = { idle: 12, walk: 24 };   // animaciones en loop y su f
 export const PLAYER = {
   scale: 1,
   lives: 3,
-  invulnAfterHit: 1.0,   // segundos de invulnerabilidad (y parpadeo) después de recibir un golpe
+  invulnAfterHit: 0.8,   // segundos de invulnerabilidad (y parpadeo) después de recibir un golpe
   blinkPeriod: 0.09,     // duración de cada parpadeo (prendido + apagado)
   // attackRange (alcance máximo, px desde el centro) se calcula al cargar: patada más larga + paso + medio enemigo.
 };
@@ -39,7 +39,7 @@ export const COMBO = {
   finisherFrom: 3,
   slowmo: 0.2,           // velocidad del resto del mundo durante un remate
   overlap: 20,           // cuánto "entra" el puño o el pie en el enemigo
-  maxStep: 90,           // paso máximo de Duki para alcanzar a un enemigo lejano
+  maxStep: 60,           // paso máximo de Duki para alcanzar a un enemigo lejano
   stepSpeed: 1700,       // px/s del paso
   enemySlack: 30,        // lo que el enemigo puede acercarse solo para que el golpe calce justo
   maxPushBack: 60,       // si está demasiado cerca para ese golpe, se lo corre hacia atrás hasta esto
@@ -72,8 +72,8 @@ export const FINISHERS = {
 // Barra de poder: se carga pegando y se dispara tocando izquierda y derecha a la vez
 // (en PC también con Espacio o flecha arriba). Vuela a todos los enemigos en pantalla.
 export const POWER = {
-  perHit: 0.05,          // carga por golpe que conecta (20 golpes = llena)
-  perKill: 0.03,         // extra por enemigo derrotado
+  perHit: 0.035,         // carga por golpe que conecta (~28 golpes = llena)
+  perKill: 0.02,         // extra por enemigo derrotado
   simulWindow: 0.14,     // segundos entre un lado y el otro para contar como "a la vez"
   speed: 1.3,            // velocidad de la animación (patada giratoria completa en cámara lenta)
 };
@@ -83,32 +83,35 @@ export const ENEMY = {
   contactDist: 190,      // distancia al centro desde la que pegan
   spacing: 100,          // separación entre enemigos que hacen fila del mismo lado
   recoilDist: 90,        // cuánto retroceden después de pegar
-  recoverTime: 0.35,     // pausa después de pegar antes de volver a avanzar
-  hurtTime: 0.22,        // aturdimiento al recibir un golpe
+  recoverTime: 0.22,     // pausa después de pegar antes de volver a avanzar
+  hurtTime: 0.16,        // aturdimiento al recibir un golpe
+  rushDist: 560,         // desde esta distancia al centro, embisten (corren el último tramo)
+  rushMul: 1.9,          // multiplicador de velocidad en la embestida
   halfWidth: 48,         // medio ancho del cuerpo (a escala 1): el frente es distancia - halfWidth
 };
 
 // hp: [mín, máx]. attackTime: lo que dura su golpe desde que arranca hasta que conecta.
 // unlockKills: a partir de cuántas muertes empiezan a aparecer.
 export const ENEMY_TYPES = {
-  normal: { hp: [2, 3], speed: 240, attackTime: 0.5,  color: 0xd1495b, scale: 1.0,  score: 100, unlockKills: 0,  weight: 6 },
-  runner: { hp: [2, 2], speed: 480, attackTime: 0.38, color: 0xf6ae2d, scale: 0.92, score: 150, unlockKills: 8,  weight: 3 },
-  tough:  { hp: [5, 6], speed: 190, attackTime: 0.55, color: 0x8e6bd1, scale: 1.12, score: 300, unlockKills: 20, weight: 2 },
-  brute:  { hp: [8, 9], speed: 160, attackTime: 0.6,  color: 0x2e86ab, scale: 1.25, score: 500, unlockKills: 40, weight: 1 },
+  normal: { hp: [2, 3], speed: 300, attackTime: 0.42, color: 0xd1495b, scale: 1.0,  score: 100, unlockKills: 0,  weight: 6 },
+  runner: { hp: [2, 2], speed: 580, attackTime: 0.32, color: 0xf6ae2d, scale: 0.92, score: 150, unlockKills: 4,  weight: 3 },
+  tough:  { hp: [5, 6], speed: 230, attackTime: 0.46, color: 0x8e6bd1, scale: 1.12, score: 300, unlockKills: 10, weight: 2 },
+  brute:  { hp: [8, 9], speed: 200, attackTime: 0.5,  color: 0x2e86ab, scale: 1.25, score: 500, unlockKills: 22, weight: 1.5 },
 };
 
 // La dificultad sube con la cantidad de enemigos derrotados.
 export const DIFFICULTY = {
-  spawnIntervalStart: 2.0,   // segundos entre apariciones al empezar
-  spawnIntervalMin: 0.55,
-  spawnDecay: 0.975,         // el intervalo se multiplica por esto en cada muerte
-  speedMulPerKill: 0.008,
-  speedMulMax: 1.6,
-  attackMulPerKill: 0.005,   // los golpes enemigos se hacen más rápidos
-  attackMulMin: 0.65,
-  maxAlivePerSide: 4,
-  doubleSpawnFromKills: 25,  // desde acá a veces entran de los dos lados a la vez
-  doubleSpawnChance: 0.25,
+  spawnIntervalStart: 1.3,   // segundos entre apariciones al empezar
+  spawnIntervalMin: 0.38,
+  spawnDecay: 0.965,         // el intervalo se multiplica por esto en cada muerte
+  speedMulPerKill: 0.012,
+  speedMulMax: 1.8,
+  attackMulPerKill: 0.007,   // los golpes enemigos se hacen más rápidos
+  attackMulMin: 0.55,
+  maxAlivePerSide: 5,
+  doubleSpawnFromKills: 10,  // desde acá a veces entran de los dos lados a la vez
+  doubleSpawnChance: 0.35,
+  hurtPushBack: 90,          // cuánto se alejan los enemigos cercanos cuando te pegan (respiro)
 };
 
 export const SCORE = {
