@@ -7,35 +7,56 @@ export const HORIZON_Y = 760;        // donde termina la calle y empiezan los ed
 export const PLAYER_X = W / 2;
 
 // Pivote en los pies (viene en meta.pivot del atlas; esto es por si falta)
-export const PIVOT_FALLBACK = { x: 0.3032, y: 0.9929 };
+export const PIVOT_FALLBACK = { x: 0.3082, y: 0.9836 };
 
-export const ANIMS = {
-  idle: { count: 48, fps: 12, loop: true },
-  jab:  { count: 13, fps: 24 },
-  kick: { count: 31, fps: 24 },
-};
+// Cantidad de frames: sale de public/assets/duki.json (meta.counts). Acá solo fps y loop.
+export const ANIM_FPS = 24;
+export const ANIM_LOOP = { idle: 12, walk: 24 };   // animaciones en loop y su fps
 
 export const PLAYER = {
   scale: 1,
   lives: 3,
-  attackRange: 360,      // px desde el centro: un enemigo más cerca que esto se puede golpear
-  lunge: 26,             // pequeño avance visual al pegar
+  attackRange: 370,      // px desde el centro: un enemigo más cerca que esto se puede golpear
+  stepRange: 520,        // si está más lejos que attackRange pero dentro de esto, Duki da un paso y pega
   whiffRecovery: 0.38,   // segundos sin poder atacar después de pegarle al aire
   invulnAfterHit: 1.0,   // segundos de invulnerabilidad después de recibir un golpe
+  walkSpeed: 220,        // px/s en la entrada caminando (igual que el prototipo2 para que no patinen los pies)
+  introFrom: 430,        // px a la izquierda del centro donde arranca la entrada
 };
 
-// El golpe depende del tiempo desde el toque anterior que conectó:
-//   menos de fastWindow           -> piña (tocar rápido encadena piñas)
-//   entre fastWindow y resetAfter -> patada (la pausa justa)
-//   más de resetAfter             -> la cadena se reinicia y vuelve a piña
+// Qué golpe sale:
+//   - Distancia: enemigo a menos de punchReach -> puños; más lejos (o con paso) -> patadas.
+//   - Timing: si el toque llega antes de chainWindow desde el anterior, la cadena sigue
+//     y alterna la variante (jab/cross, frontal/circular). Si no, vuelve a la primera.
+//   - Remate: si el golpe va a matar y es el golpe nº finisherFrom (o más) de la cadena,
+//     sale uppercut (puño) o patada giratoria con cámara lenta.
 export const COMBO = {
-  fastWindow: 0.26,
-  resetAfter: 0.75,
+  punchReach: 255,
+  chainWindow: 0.7,
+  finisherFrom: 3,
+  slowmo: 0.2,           // velocidad del resto del mundo durante un remate
+  slowmoTail: 0.25,      // segundos que dura la cámara lenta después del impacto del remate
 };
 
+// startFrame: desde dónde arranca la animación (se saltea parte de la preparación).
+// contactFrame: frame donde el golpe llega más lejos; ahí se aplica el impacto.
+// Tiempo hasta el impacto = (contactFrame - startFrame) / (24 * speed).
 export const STRIKES = {
-  jab:  { key: 'jab',  anim: 'jab',  speed: 1.4, damage: 1, knockback: 45,  label: 'PIÑA' },
-  kick: { key: 'kick', anim: 'kick', speed: 1.9, damage: 2, knockback: 120, label: 'PATADA' },
+  jab:     { key: 'jab',     type: 'punch', startFrame: 1,  contactFrame: 4,  speed: 1.3, damage: 1, knockback: 40 },
+  cross:   { key: 'cross',   type: 'punch', startFrame: 1,  contactFrame: 4,  speed: 1.3, damage: 1, knockback: 60 },
+  kick1:   { key: 'kick1',   type: 'kick',  startFrame: 6,  contactFrame: 10, speed: 1.6, damage: 2, knockback: 90 },
+  kick2:   { key: 'kick2',   type: 'kick',  startFrame: 9,  contactFrame: 15, speed: 1.8, damage: 2, knockback: 110 },
+  upper1:  { key: 'upper1',  type: 'punch', startFrame: 8,  contactFrame: 16, speed: 1.1, damage: 99, knockback: 300, finisher: true },
+  upper2:  { key: 'upper2',  type: 'punch', startFrame: 6,  contactFrame: 13, speed: 1.1, damage: 99, knockback: 300, finisher: true },
+  kickfin: { key: 'kickfin', type: 'kick',  startFrame: 14, contactFrame: 26, speed: 1.3, damage: 99, knockback: 380, finisher: true },
+};
+export const CHAINS = {
+  punch: ['jab', 'cross'],
+  kick: ['kick1', 'kick2'],
+};
+export const FINISHERS = {
+  punch: ['upper1', 'upper2'],   // al azar
+  kick: ['kickfin'],
 };
 
 export const ENEMY = {
@@ -89,5 +110,6 @@ export const CAMERA = {
   comboZoomPer: 0.0025,
   comboZoomMax: 0.1,
   gameOverZoom: 0.12,
+  finisherZoom: 0.14, // acercamiento durante un remate
   hitstop: 0.055,     // congelado de enemigos al conectar
 };

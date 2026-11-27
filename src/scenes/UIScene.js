@@ -26,6 +26,8 @@ export default class UIScene extends Phaser.Scene {
     ]);
 
     this.hurtFlash = this.add.rectangle(W / 2, H / 2, W, H, 0xff2040, 0).setDepth(5);
+    this.barTop = this.add.rectangle(W / 2, 0, W, 110, 0x000000).setOrigin(0.5, 0).setScale(1, 0).setDepth(4);
+    this.barBottom = this.add.rectangle(W / 2, H, W, 110, 0x000000).setOrigin(0.5, 1).setScale(1, 0).setDepth(4);
 
     // Pantallas de inicio y game over
     this.dim = this.add.rectangle(W / 2, H / 2, W, H, 0x05060c, 0.55);
@@ -41,7 +43,9 @@ export default class UIScene extends Phaser.Scene {
     ev.on('hud', this.onHud, this);
     ev.on('mode', this.onMode, this);
     ev.on('hurt', this.onHurt, this);
+    ev.on('finisher', this.onFinisher, this);
     this.events.once('shutdown', () => {
+      ev.off('finisher', this.onFinisher, this);
       ev.off('hud', this.onHud, this);
       ev.off('mode', this.onMode, this);
       ev.off('hurt', this.onHurt, this);
@@ -67,12 +71,12 @@ export default class UIScene extends Phaser.Scene {
   }
 
   onMode(mode, h) {
-    const overlay = mode !== 'playing';
+    const overlay = mode === 'ready' || mode === 'over';
     for (const o of [this.dim, this.title, this.sub, this.cta]) o.setVisible(overlay);
-    this.hints.setVisible(mode === 'playing');
+    this.hints.setVisible(!overlay);
     if (mode === 'ready') {
       this.title.setText('DUKI FIGHTER');
-      this.sub.setText('Tocá la izquierda o la derecha de la pantalla\n(o las flechas ← →) para pegarle a ese lado.\nTocar rápido: piña · con una pausa: patada.\nNo le pegues al aire.');
+      this.sub.setText('Tocá la izquierda o la derecha de la pantalla\n(o las flechas ← →) para pegarle a ese lado.\nCerca: piñas · lejos: patadas · encadená golpes para el remate.\nNo le pegues al aire.');
       this.cta.setText('TOCÁ PARA EMPEZAR');
     } else if (mode === 'over') {
       this.title.setText('GAME OVER');
@@ -88,6 +92,15 @@ export default class UIScene extends Phaser.Scene {
     this.tweens.killTweensOf(this.hurtFlash);
     this.hurtFlash.setFillStyle(0xff2040, 0.35);
     this.tweens.add({ targets: this.hurtFlash, fillAlpha: 0, duration: 400 });
+  }
+
+  // Remate: franjas de cine que entran y salen
+  onFinisher() {
+    for (const bar of [this.barTop, this.barBottom]) {
+      this.tweens.killTweensOf(bar);
+      bar.setScale(1, 0);
+      this.tweens.add({ targets: bar, scaleY: 1, duration: 120, yoyo: true, hold: 380, ease: 'Quad.out' });
+    }
   }
 
   drawHearts(lives, max) {

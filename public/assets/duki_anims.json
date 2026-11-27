@@ -1,0 +1,20 @@
+{
+ "pivot": {
+  "x": 0.3082,
+  "y": 0.9836
+ },
+ "counts": {
+  "idle": 48,
+  "walk_start": 23,
+  "walk": 31,
+  "walk_end": 25,
+  "jab": 12,
+  "cross": 13,
+  "upper1": 41,
+  "upper2": 30,
+  "kick1": 31,
+  "kick2": 36,
+  "kickfin": 49
+ },
+ "pages": 3
+}

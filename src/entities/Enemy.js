@@ -82,7 +82,8 @@ export default class Enemy {
   update(dt, stopDist, isFront, frozen) {
     if (!this.alive) return;
     this.t += dt;
-    if (frozen) return;
+    // locked: un golpe de Duki ya salió hacia él y todavía no llegó al frame de contacto
+    if (frozen || this.locked) return;
 
     switch (this.state) {
       case 'approach': {
@@ -160,8 +161,9 @@ export default class Enemy {
     tw.add({ targets: this.root, x: this.root.x + this.side * dist, duration, ease: 'Cubic.out' });
   }
 
-  // Devuelve true si lo mató
-  takeHit(strike) {
+  // Devuelve true si lo mató. knockback viene limitado para que no salga del alcance.
+  takeHit(strike, knockback = strike.knockback) {
+    this.locked = false;
     this.hp -= strike.damage;
     this.drawPips();
     this.scene.tweens.killTweensOf(this.flash);
@@ -172,7 +174,7 @@ export default class Enemy {
     this.timer = 0;
     this.resetPose();
     this.setLean(-12);
-    this.pushBack(strike.knockback, 120);
+    if (knockback > 0) this.pushBack(knockback, 120);
     return false;
   }
 
@@ -183,8 +185,9 @@ export default class Enemy {
     this.pips.clear();
     this.root.setDepth(11);
     const fly = 520 + strike.knockback * 2;
-    tw.add({ targets: this.root, x: this.root.x + this.side * fly, duration: 650, ease: 'Cubic.out' });
-    tw.add({ targets: this.body, y: -160, duration: 260, ease: 'Quad.out', yoyo: true });
+    const lift = strike.finisher ? (strike.type === 'punch' ? 420 : 240) : 160;  // el uppercut lo levanta más
+    tw.add({ targets: this.root, x: this.root.x + this.side * fly, duration: strike.finisher ? 900 : 650, ease: 'Cubic.out' });
+    tw.add({ targets: this.body, y: -lift, duration: strike.finisher ? 380 : 260, ease: 'Quad.out', yoyo: true });
     tw.add({ targets: this.body, angle: -this.facing * 220, duration: 650 });
     tw.add({ targets: this.root, alpha: 0, delay: 350, duration: 300, onComplete: () => this.destroy() });
   }
