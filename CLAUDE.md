@@ -63,7 +63,7 @@ Plataforma: navegador (PC y celular), horizontal. Alto fijo 1080; el **ancho `W`
 
 ## Publicación
 
-Repo público `PabloForconi/dk-fter`. Cada push a `main` dispara `.github/workflows/deploy.yml`, que compila y publica en `https://pabloforconi.github.io/dk-fter/` para que testeen otras personas. Más adelante, Capacitor para Google Play / App Store reusando el mismo build.
+Repo público `PabloForconi/dk-fter`. Cada push a `main` dispara `.github/workflows/deploy.yml`, que compila y publica en `https://pabloforconi.github.io/dk-fter/` para que testeen otras personas. **No publicar (commit/push) hasta que el usuario diga "publicá"**: se acumulan varios ajustes probados en local y se publican juntos, subiendo la versión una vez. Más adelante, Capacitor para Google Play / App Store reusando el mismo build.
 
 ## Git / GitHub
 

@@ -46,7 +46,7 @@ export default class UIScene extends Phaser.Scene {
 
     // Pantallas de inicio y game over (todo en un contenedor para poder fundirlo junto)
     this.dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 1);
-    this.title = txt(W / 2, 330, 'DUKI FIGHTER', 120, '#ffd166', { strokeThickness: 14 }).setOrigin(0.5);
+    this.title = txt(W / 2, 330, 'DUKO FIGHTER', 120, '#ffd166', { strokeThickness: 14 }).setOrigin(0.5);
     this.divider = this.add.rectangle(W / 2, 430, 520, 4, 0xffd166, 0.6);
     this.sub = txt(W / 2, 560, '', 28, '#e6e9f5', { align: 'center', lineSpacing: 20, strokeThickness: 6 }).setOrigin(0.5);
     this.cta = txt(W / 2, 770, '', 40, '#ffffff').setOrigin(0.5);
@@ -140,7 +140,7 @@ export default class UIScene extends Phaser.Scene {
     this.overlay.setVisible(true).setAlpha(1);
     if (mode === 'ready') {
       this.dim.setFillStyle(0x000000, 1);
-      this.title.setText('DUKI FIGHTER');
+      this.title.setText('DUKO FIGHTER');
       this.divider.setVisible(true);
       this.sub.setText(
         'TOCÁ IZQUIERDA O DERECHA PARA PEGAR\n' +
