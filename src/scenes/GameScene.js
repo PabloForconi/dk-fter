@@ -1,12 +1,13 @@
 import Phaser from 'phaser';
 import {
-  W, H, FLOOR_Y, PLAYER_X, PLAYER, COMBO, STRIKES, CHAINS, FINISHERS, ENEMY, ENEMY_TYPES, DIFFICULTY, SCORE, CAMERA,
+  W, H, FLOOR_Y, PLAYER_X, PLAYER, COMBO, STRIKES, CHAINS, FINISHERS, ENEMY, ENEMY_TYPES, DIFFICULTY, SCORE, CAMERA, POWER,
 } from '../config.js';
+import { sound } from '../systems/Audio.js';
 import { createBackground } from '../systems/Background.js';
 import Player from '../entities/Player.js';
 import Enemy from '../entities/Enemy.js';
 
-// Modos: 'ready' (pantalla de inicio) · 'playing' · 'over'
+// Modos: 'ready' (pantalla de inicio) · 'intro' (la cámara se aleja) · 'playing' · 'over'
 export default class GameScene extends Phaser.Scene {
   constructor() { super('game'); }
 
@@ -17,7 +18,7 @@ export default class GameScene extends Phaser.Scene {
     this.best = Number(localStorage.getItem(SCORE.bestKey) || 0);
     this.camX = 0;
     this.camSide = 0;
-    this.baseZoom = CAMERA.baseZoom;
+    this.baseZoom = CAMERA.introZoom;
     this.camPunch = 0;
     this.camHurt = 0;
     this.lastInputAt = 0;
@@ -31,7 +32,10 @@ export default class GameScene extends Phaser.Scene {
       if (e.repeat) return;
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') this.onInput(-1);
       else if (e.code === 'ArrowRight' || e.code === 'KeyD') this.onInput(1);
-      else if (e.code === 'Space' || e.code === 'Enter') this.onInput(0);
+      else if (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+        if (this.mode === 'playing') this.tryPower();
+        else this.onInput(0);
+      } else if (e.code === 'KeyM') this.game.events.emit('muted', sound.toggleMute());
     });
 
     this.scene.launch('ui');
@@ -49,7 +53,9 @@ export default class GameScene extends Phaser.Scene {
     this.kills = 0;
     this.chainLast = -99;
     this.chainIdx = -1;
-    this.recoverUntil = 0;
+    this.power = 0;           // barra de poder, 0..1
+    this.powerAt = null;      // momento del impacto del poder
+    this.lastSideAt = { '-1': -9, '1': -9 };
     this.invulnUntil = 0;
     this.freezeUntil = 0;
     this.spawnTimer = 0.8;
@@ -69,12 +75,17 @@ export default class GameScene extends Phaser.Scene {
   // side: -1 izquierda, +1 derecha, 0 solo para empezar/reintentar
   onInput(side) {
     const t = this.now();
-    if (this.mode === 'ready') { this.setMode('playing'); return; }
+    if (this.mode === 'ready') { this.startIntro(); return; }
     if (this.mode === 'over') {
-      if (t >= this.overAt + 0.8) { this.resetRun(); this.setMode('playing'); }
+      if (t >= this.overAt + 0.8) { this.resetRun(); this.startIntro(); }
       return;
     }
-    if (side === 0 || t < this.recoverUntil || this.finisherActive) return;
+    if (this.mode !== 'playing' || side === 0) return;
+
+    // Izquierda y derecha casi a la vez: dispara el poder (si la barra está llena)
+    this.lastSideAt[side] = t;
+    if (t - this.lastSideAt[-side] <= POWER.simulWindow && this.tryPower()) return;
+    if (this.finisherActive) return;
 
     // Si el golpe anterior todavía no llegó al contacto, se resuelve ya
     if (this.pending) this.resolveHit();
@@ -86,7 +97,8 @@ export default class GameScene extends Phaser.Scene {
     const target = this.findTarget(side);
     if (!target) {
       this.player.strike(STRIKES.jab, STRIKES.jab.contactTime);
-      this.whiff(t);
+      sound.swing('punch');
+      this.whiff();
       this.emitHud();
       return;
     }
@@ -114,6 +126,7 @@ export default class GameScene extends Phaser.Scene {
     if (Math.abs(rest) > 1) target.slideBy(rest, Math.max(40, windup * 1000 * 0.8));
 
     this.player.strike(strike, windup);
+    sound.swing(strike.type);
     target.locked = true;
     this.pending = { target, strike, at: t + windup, stepped: step > 1 };
 
@@ -124,7 +137,62 @@ export default class GameScene extends Phaser.Scene {
       this.slowUntil = t + total;
       this.invulnUntil = Math.max(this.invulnUntil, t + total + 0.3);
       this.game.events.emit('finisher', total);
+      sound.slowmo(total);
     }
+  }
+
+  startIntro() {
+    this.introStart = this.now();
+    this.baseZoom = CAMERA.introZoom;
+    this.setMode('intro');
+    sound.startMusic();
+    sound.setMusicState('normal');
+  }
+
+  addPower(v) {
+    const wasFull = this.power >= 1;
+    this.power = Math.min(1, this.power + v);
+    if (!wasFull && this.power >= 1) { sound.powerReady(); this.game.events.emit('powerReady'); }
+  }
+
+  // Poder: patada giratoria completa en cámara lenta que vuela a todos los enemigos en pantalla
+  tryPower() {
+    if (this.mode !== 'playing' || this.power < 1 || this.finisherActive) return false;
+    const t = this.now();
+    if (this.pending) this.resolveHit();
+    this.power = 0;
+    const strike = { ...STRIKES.kickfin, speed: POWER.speed };
+    const windup = strike.contactFrame / (24 * strike.speed);
+    const total = strike.frameCount / (24 * strike.speed);
+    this.player.returnHome(0);
+    this.player.strike(strike, windup);
+    for (const e of this.enemies) if (e.alive) e.locked = true;
+    this.powerAt = t + windup;
+    this.finisherActive = true;
+    this.slowUntil = t + total;
+    this.invulnUntil = Math.max(this.invulnUntil, t + total + 0.3);
+    this.game.events.emit('finisher', total);
+    this.game.events.emit('power');
+    sound.slowmo(total);
+    this.emitHud();
+    return true;
+  }
+
+  powerBlast() {
+    this.powerAt = null;
+    const reach = (W / 2) / this.cameras.main.zoom + 80;
+    const victims = this.enemies.filter((e) => e.alive && e.dist() <= reach);
+    victims.forEach((v, i) => this.hitEnemy(v, STRIKES.kickfin, i));
+    for (const e of this.enemies) e.locked = false;
+    this.power = 0;
+    sound.power();
+    const ring = this.add.circle(this.player.sprite.x, FLOOR_Y - 200, 60).setStrokeStyle(18, 0xffd166, 1).setDepth(12);
+    this.tweens.add({ targets: ring, scale: 14, alpha: 0, duration: 600, ease: 'Cubic.out', onComplete: () => ring.destroy() });
+    this.cameras.main.shake(400, 0.02);
+    this.camPunch = CAMERA.punchZoom * 4;
+    this.popup(PLAYER_X, FLOOR_Y - 540, victims.length > 1 ? '¡PODER x' + victims.length + '!' : '¡PODER!', '#ffd166', 72);
+    this.game.events.emit('powerBlast');
+    this.emitHud();
   }
 
   // El enemigo más cercano de ese lado al que algún golpe puede llegar (con paso incluido)
@@ -175,6 +243,8 @@ export default class GameScene extends Phaser.Scene {
     // Que el empujón no lo saque del alcance (si no, el próximo toque pega al aire)
     const kb = Math.max(0, Math.min(strike.knockback, PLAYER.attackRange - 30 - target.dist()));
     const killed = target.takeHit(strike, kb);
+    sound.hit(strike.type, killed, strike.finisher);
+    this.addPower(POWER.perHit + (killed ? POWER.perKill : 0));
     if (killed) {
       this.kills++;
       this.score += target.type.score * mult;
@@ -185,12 +255,10 @@ export default class GameScene extends Phaser.Scene {
     this.sparks(hx, hy, heavy ? 0xffd166 : 0xffffff, strike.finisher ? 24 : heavy ? 14 : 8);
   }
 
-  whiff(t) {
-    // Castigo: un instante sin poder atacar y se corta el combo
-    this.recoverUntil = t + PLAYER.whiffRecovery;
+  // Golpe al aire: sin castigo de tiempo; solo se corta el combo (si no, spamear sería lo mejor)
+  whiff() {
     this.chainLast = -99;
     this.combo = 0;
-    this.popup(this.player.sprite.x, FLOOR_Y - 460, '¡AL AIRE!', '#9aa3c7', 38);
   }
 
   mult() { return Math.min(SCORE.maxMult, 1 + Math.floor(this.combo / SCORE.comboStep)); }
@@ -205,7 +273,8 @@ export default class GameScene extends Phaser.Scene {
     this.combo = 0;
     this.chainLast = -99;
     this.player.hurt(PLAYER.invulnAfterHit);
-    this.cameras.main.shake(260, 0.012);
+    this.cameras.main.shake(380, CAMERA.hurtShake);
+    sound.hurt();
     this.camHurt = CAMERA.hurtZoom;
     this.game.events.emit('hurt');
     // Espacio para respirar: empuja a los que están encima
@@ -221,6 +290,7 @@ export default class GameScene extends Phaser.Scene {
       this.best = this.score;
       localStorage.setItem(SCORE.bestKey, String(this.best));
     }
+    sound.gameOver();
     this.setMode('over');
   }
 
@@ -269,6 +339,8 @@ export default class GameScene extends Phaser.Scene {
     const t = this.now();
 
     if (this.pending && t >= this.pending.at) this.resolveHit();
+    if (this.powerAt !== null && t >= this.powerAt) this.powerBlast();
+    if (this.mode === 'intro' && t - this.introStart >= CAMERA.introTime) this.setMode('playing');
 
     // Durante un remate el resto del mundo va en cámara lenta
     const slow = t < this.slowUntil;
@@ -284,7 +356,7 @@ export default class GameScene extends Phaser.Scene {
     }
 
     this.player.update(dt);
-    if (this.finisherActive && !slow && !this.pending) this.finisherActive = false;
+    if (this.finisherActive && !slow && !this.pending && this.powerAt === null) this.finisherActive = false;
 
     this.updateCamera(dt, t, slow);
   }
@@ -301,8 +373,16 @@ export default class GameScene extends Phaser.Scene {
     const target = CAMERA.baseZoom + comboZoom
       + (this.mode === 'over' ? CAMERA.gameOverZoom : 0)
       + (slow || this.finisherActive ? CAMERA.finisherZoom : 0);
-    const k = slow || this.finisherActive ? 0.85 : 0.97;   // al rematar el zoom entra más rápido
-    this.baseZoom += (target - this.baseZoom) * (1 - Math.pow(k, dt * 60));
+    if (this.mode === 'ready') {
+      this.baseZoom = CAMERA.introZoom;
+    } else if (this.mode === 'intro') {
+      // Arranque: de muy cerca a la distancia de juego
+      const p = Phaser.Math.Clamp((t - this.introStart) / CAMERA.introTime, 0, 1);
+      this.baseZoom = Phaser.Math.Linear(CAMERA.introZoom, CAMERA.baseZoom, Phaser.Math.Easing.Cubic.InOut(p));
+    } else {
+      const k = slow || this.finisherActive ? 0.85 : 0.97;   // al rematar el zoom entra más rápido
+      this.baseZoom += (target - this.baseZoom) * (1 - Math.pow(k, dt * 60));
+    }
     const zoom = this.baseZoom + this.camPunch + this.camHurt;
 
     cam.setZoom(zoom);
@@ -337,7 +417,7 @@ export default class GameScene extends Phaser.Scene {
   hud() {
     return {
       lives: this.lives, maxLives: PLAYER.lives, score: this.score, best: this.best,
-      combo: this.combo, mult: this.mult(), kills: this.kills, maxCombo: this.maxCombo,
+      combo: this.combo, mult: this.mult(), power: this.power, kills: this.kills, maxCombo: this.maxCombo,
       newBest: this.newBest, mode: this.mode,
     };
   }

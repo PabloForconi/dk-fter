@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
-import { W, H } from './config.js';
+import { W, H, calcWidth } from './config.js';
 import BootScene from './scenes/BootScene.js';
 import GameScene from './scenes/GameScene.js';
 import UIScene from './scenes/UIScene.js';
+import { sound } from './systems/Audio.js';
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,
@@ -12,8 +13,27 @@ const game = new Phaser.Game({
   backgroundColor: '#0b0d14',
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   input: { activePointers: 3 },
+  audio: { noAudio: true },   // el sonido lo maneja systems/Audio.js
   scene: [BootScene, GameScene, UIScene],
 });
+
+// El audio solo puede arrancar con un gesto del usuario
+const unlock = () => sound.unlock();
+window.addEventListener('pointerdown', unlock);
+window.addEventListener('keydown', unlock);
+
+// El ancho del juego depende de la proporción de pantalla. Si cambia bastante (girar el celular,
+// cambiar el tamaño de la ventana) se recarga, pero nunca en medio de una partida.
+let relayoutPending = false;
+const checkLayout = () => {
+  if (Math.abs(calcWidth() - W) < W * 0.06) { relayoutPending = false; return; }
+  const mode = game.scene.getScene('game')?.mode;
+  if (mode === 'playing' || mode === 'intro') { relayoutPending = true; return; }
+  location.reload();
+};
+let resizeTimer;
+window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(checkLayout, 400); });
+game.events.on('mode', () => { if (relayoutPending) checkLayout(); });
 
 // Acceso desde la consola para depurar
 window.__game = game;

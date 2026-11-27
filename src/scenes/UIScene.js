@@ -1,7 +1,12 @@
 import Phaser from 'phaser';
 import { W, H } from '../config.js';
+import { sound } from '../systems/Audio.js';
 
 const FONT = '"Arial Black", Impact, sans-serif';
+// En pantallas anchas (celulares) se deja más margen a los costados por el notch
+const SIDE = W > 1920 ? 120 : 40;
+const BAR_W = 520;
+const CINE_H = 170;   // alto de cada franja de cine en remates
 
 // HUD en su propia escena para que no le afecte el zoom ni el corrimiento de cámara.
 export default class UIScene extends Phaser.Scene {
@@ -12,47 +17,55 @@ export default class UIScene extends Phaser.Scene {
     const txt = (x, y, s, size, color = '#ffffff', extra = {}) => this.add.text(x, y, s, {
       fontFamily: FONT, fontSize: size + 'px', color, stroke: '#0b0d14', strokeThickness: 8, ...extra,
     });
+    this.txt = txt;
 
     this.hearts = this.add.graphics();
-    this.scoreText = txt(W - 40, 30, '0', 52).setOrigin(1, 0);
-    this.bestText = txt(W - 40, 92, '', 26, '#aab0c8').setOrigin(1, 0);
-    this.comboText = txt(W / 2, 40, '', 64, '#ffd166').setOrigin(0.5, 0);
-    this.multText = txt(W / 2, 116, '', 30, '#ff7aa8').setOrigin(0.5, 0);
+    this.scoreText = txt(W - SIDE, 30, '0', 52).setOrigin(1, 0);
+    this.bestText = txt(W - SIDE, 92, '', 26, '#aab0c8').setOrigin(1, 0);
+
+    // Barra de poder arriba al centro
+    this.powerBg = this.add.rectangle(W / 2, 46, BAR_W + 10, 30, 0x0b0d14, 0.85).setStrokeStyle(3, 0x48506e);
+    this.powerFill = this.add.rectangle(W / 2 - BAR_W / 2, 46, BAR_W, 20, 0xffd166).setOrigin(0, 0.5).setScale(0, 1);
+    this.powerLabel = txt(W / 2, 46, 'PODER', 20, '#ffffff', { strokeThickness: 5 }).setOrigin(0.5);
+    this.powerHint = txt(W / 2, 92, '¡TOCÁ LOS DOS LADOS A LA VEZ!', 30, '#ffd166').setOrigin(0.5, 0).setVisible(false);
+    this.tweens.add({ targets: this.powerHint, alpha: 0.4, duration: 300, yoyo: true, repeat: -1 });
+
+    this.comboText = txt(W / 2, 136, '', 60, '#ffd166').setOrigin(0.5, 0);
+    this.multText = txt(W / 2, 206, '', 30, '#ff7aa8').setOrigin(0.5, 0);
 
     // Flechas que muestran las dos zonas de toque
     this.hints = this.add.container(0, 0, [
-      txt(70, H - 90, '◀', 60, '#ffffff').setOrigin(0.5).setAlpha(0.18),
-      txt(W - 70, H - 90, '▶', 60, '#ffffff').setOrigin(0.5).setAlpha(0.18),
+      txt(SIDE + 30, H - 90, '◀', 60, '#ffffff').setOrigin(0.5).setAlpha(0.18),
+      txt(W - SIDE - 30, H - 90, '▶', 60, '#ffffff').setOrigin(0.5).setAlpha(0.18),
     ]);
 
-    this.hurtFlash = this.add.rectangle(W / 2, H / 2, W, H, 0xff2040, 0).setDepth(5);
-    this.barTop = this.add.rectangle(W / 2, 0, W, 110, 0x000000).setOrigin(0.5, 0).setScale(1, 0).setDepth(4);
-    this.barBottom = this.add.rectangle(W / 2, H, W, 110, 0x000000).setOrigin(0.5, 1).setScale(1, 0).setDepth(4);
+    this.hurtFlash = this.add.rectangle(W / 2, H / 2, W, H, 0xff1030, 0).setDepth(5);
+    this.whiteFlash = this.add.rectangle(W / 2, H / 2, W, H, 0xffffff, 0).setDepth(5);
+    this.barTop = this.add.rectangle(W / 2, 0, W, CINE_H, 0x000000).setOrigin(0.5, 0).setScale(1, 0).setDepth(4);
+    this.barBottom = this.add.rectangle(W / 2, H, W, CINE_H, 0x000000).setOrigin(0.5, 1).setScale(1, 0).setDepth(4);
 
     // Pantallas de inicio y game over
-    this.dim = this.add.rectangle(W / 2, H / 2, W, H, 0x05060c, 0.55);
-    this.title = txt(W / 2, 300, 'DUKI FIGHTER', 130, '#ffd166', { strokeThickness: 14 }).setOrigin(0.5);
-    this.sub = txt(W / 2, 470, '', 34, '#e6e9f5', { align: 'center', lineSpacing: 14 }).setOrigin(0.5);
-    this.cta = txt(W / 2, 680, '', 42, '#ffffff').setOrigin(0.5);
+    this.dim = this.add.rectangle(W / 2, H / 2, W, H, 0x05060c, 0.5);
+    this.title = txt(W / 2, 260, 'DUKI FIGHTER', 130, '#ffd166', { strokeThickness: 14 }).setOrigin(0.5);
+    this.sub = txt(W / 2, 450, '', 34, '#e6e9f5', { align: 'center', lineSpacing: 14 }).setOrigin(0.5);
+    this.cta = txt(W / 2, 690, '', 42, '#ffffff').setOrigin(0.5);
     this.tweens.add({ targets: this.cta, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
 
     // Versión siempre visible, para que todos sepan qué build están probando
     txt(W / 2, H - 16, __APP_VERSION__, 22, '#ffffff', { strokeThickness: 5 }).setOrigin(0.5, 1).setAlpha(0.45).setDepth(10);
+    this.muteText = txt(W - SIDE, H - 16, '', 22, '#ffffff', { strokeThickness: 5 }).setOrigin(1, 1).setAlpha(0.6).setDepth(10);
+    this.onMuted(sound.muted);
 
     this.debugText = new URLSearchParams(location.search).has('debug')
-      ? txt(30, H - 150, '', 22, '#9cff57', { strokeThickness: 4 }) : null;
+      ? txt(SIDE, H - 150, '', 22, '#9cff57', { strokeThickness: 4 }) : null;
 
+    const handlers = {
+      hud: this.onHud, mode: this.onMode, hurt: this.onHurt, finisher: this.onFinisher,
+      powerReady: this.onPowerReady, powerBlast: this.onPowerBlast, muted: this.onMuted,
+    };
     const ev = this.game.events;
-    ev.on('hud', this.onHud, this);
-    ev.on('mode', this.onMode, this);
-    ev.on('hurt', this.onHurt, this);
-    ev.on('finisher', this.onFinisher, this);
-    this.events.once('shutdown', () => {
-      ev.off('finisher', this.onFinisher, this);
-      ev.off('hud', this.onHud, this);
-      ev.off('mode', this.onMode, this);
-      ev.off('hurt', this.onHurt, this);
-    });
+    for (const [name, fn] of Object.entries(handlers)) ev.on(name, fn, this);
+    this.events.once('shutdown', () => { for (const [name, fn] of Object.entries(handlers)) ev.off(name, fn, this); });
 
     const hud = this.gameScene.hud();
     this.onHud(hud);
@@ -71,6 +84,30 @@ export default class UIScene extends Phaser.Scene {
       this.comboText.setScale(1.25);
       this.tweens.add({ targets: this.comboText, scale: 1, duration: 120, ease: 'Back.out' });
     }
+    this.setPower(h.power);
+  }
+
+  setPower(p) {
+    this.tweens.killTweensOf(this.powerFill);
+    this.tweens.add({ targets: this.powerFill, scaleX: p, duration: 150, ease: 'Quad.out' });
+    const full = p >= 1;
+    this.powerHint.setVisible(full);
+    this.powerFill.setFillStyle(full ? 0xff7aa8 : 0xffd166);
+    this.powerBg.setStrokeStyle(3, full ? 0xffd166 : 0x48506e);
+  }
+
+  onPowerReady() {
+    this.tweens.add({ targets: [this.powerBg, this.powerLabel], scale: 1.15, duration: 120, yoyo: true, repeat: 2 });
+  }
+
+  onPowerBlast() {
+    this.tweens.killTweensOf(this.whiteFlash);
+    this.whiteFlash.setFillStyle(0xffffff, 0.8);
+    this.tweens.add({ targets: this.whiteFlash, fillAlpha: 0, duration: 450 });
+  }
+
+  onMuted(muted) {
+    this.muteText.setText(muted ? 'SIN SONIDO (M)' : 'SONIDO (M)');
   }
 
   onMode(mode, h) {
@@ -79,7 +116,7 @@ export default class UIScene extends Phaser.Scene {
     this.hints.setVisible(!overlay);
     if (mode === 'ready') {
       this.title.setText('DUKI FIGHTER');
-      this.sub.setText('Tocá la izquierda o la derecha de la pantalla\n(o las flechas ← →) para pegarle a ese lado.\nCerca: piñas · lejos: patadas · encadená golpes para el remate.\nNo le pegues al aire.');
+      this.sub.setText('Tocá la izquierda o la derecha de la pantalla\n(en PC: flechas o A / D) para pegarle a ese lado.\nCerca: piñas · lejos: patadas · encadená golpes para el remate.\nCon la barra de PODER llena, tocá los dos lados a la vez (PC: espacio).\nM: sonido sí / no');
       this.cta.setText('TOCÁ PARA EMPEZAR');
     } else if (mode === 'over') {
       this.title.setText('GAME OVER');
@@ -91,18 +128,25 @@ export default class UIScene extends Phaser.Scene {
     }
   }
 
+  // Golpe recibido: destello rojo fuerte en toda la pantalla, dos pulsos
   onHurt() {
     this.tweens.killTweensOf(this.hurtFlash);
-    this.hurtFlash.setFillStyle(0xff2040, 0.35);
-    this.tweens.add({ targets: this.hurtFlash, fillAlpha: 0, duration: 400 });
+    this.hurtFlash.setFillStyle(0xff1030, 0.55);
+    this.tweens.add({
+      targets: this.hurtFlash, fillAlpha: 0, duration: 160, ease: 'Quad.in',
+      onComplete: () => {
+        this.hurtFlash.setFillStyle(0xff1030, 0.35);
+        this.tweens.add({ targets: this.hurtFlash, fillAlpha: 0, duration: 380 });
+      },
+    });
   }
 
-  // Remate: franjas de cine que entran y salen
+  // Remate o poder: franjas de cine que entran y salen
   onFinisher(total = 0.6) {
     for (const bar of [this.barTop, this.barBottom]) {
       this.tweens.killTweensOf(bar);
       bar.setScale(1, 0);
-      this.tweens.add({ targets: bar, scaleY: 1, duration: 120, yoyo: true, hold: Math.max(100, total * 1000 - 240), ease: 'Quad.out' });
+      this.tweens.add({ targets: bar, scaleY: 1, duration: 140, yoyo: true, hold: Math.max(100, total * 1000 - 280), ease: 'Quad.out' });
     }
   }
 
@@ -110,9 +154,8 @@ export default class UIScene extends Phaser.Scene {
     const g = this.hearts;
     g.clear();
     for (let i = 0; i < max; i++) {
-      const x = 70 + i * 78, y = 64, on = i < lives;
+      const x = SIDE + 30 + i * 78, y = 64, on = i < lives;
       g.fillStyle(on ? 0xff3c5a : 0x2a2d3d, 1);
-      g.lineStyle(5, 0x0b0d14, 1);
       g.fillCircle(x - 14, y - 8, 17).fillCircle(x + 14, y - 8, 17);
       g.fillTriangle(x - 30, y - 2, x + 30, y - 2, x, y + 30);
     }
@@ -122,7 +165,7 @@ export default class UIScene extends Phaser.Scene {
     if (!this.debugText) return;
     const g = this.gameScene;
     this.debugText.setText(
-      `fps ${Math.round(this.game.loop.actualFps)}  ·  enemigos ${g.enemies.length}  ·  muertes ${g.kills}\n` +
+      `fps ${Math.round(this.game.loop.actualFps)}  ·  enemigos ${g.enemies.length}  ·  muertes ${g.kills}  ·  ancho ${W}\n` +
       `intervalo ${g.spawnInterval().toFixed(2)}s  ·  vel x${g.mods().speedMul.toFixed(2)}  ·  ataque x${g.mods().attackMul.toFixed(2)}`);
   }
 }

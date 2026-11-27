@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Juego de pelea de dos botones (género "one-finger brawler"): el personaje está fijo en el centro de la pantalla y los enemigos entran por izquierda y derecha. Toque en la mitad izquierda/derecha de la pantalla, o flecha ←/→, = atacar hacia ese lado. Textos del juego y comentarios del código en español rioplatense.
 
-Plataforma: navegador (PC y celular), horizontal 1920x1080 con `Phaser.Scale.FIT`. A futuro se empaquetaría para Google Play / App Store, así que nada debe depender solo de teclado o de APIs exclusivas de escritorio.
+Plataforma: navegador (PC y celular), horizontal. Alto fijo 1080; el **ancho `W` se calcula al cargar** según la proporción de pantalla (`calcWidth()` en `config.js`: 1920 en 16:9, hasta 2.4:1 en celulares) para ocupar todo el ancho sin franjas. Todo lo que se posiciona horizontalmente debe usar `W`, nunca 1920. Si la proporción cambia (girar el celular) `main.js` recarga la página, pero nunca en medio de una partida. A futuro se empaquetaría para Google Play / App Store, así que nada debe depender solo de teclado o de APIs exclusivas de escritorio.
 
 ## Comandos
 
@@ -21,10 +21,11 @@ Plataforma: navegador (PC y celular), horizontal 1920x1080 con `Phaser.Scale.FIT
 ## Arquitectura
 
 - `src/config.js`: **todos** los números de gameplay (alcance, ventanas del combo, tipos de enemigo, curva de dificultad, cámara). Ajustar balance acá, no en el código.
-- `GameScene` es el dueño del estado de la partida (modo `ready|playing|over`, vidas, combo, puntaje, spawner, cámara). Los enemigos le avisan cuando su golpe conecta con `scene.enemyStrikes(enemy)`.
+- `GameScene` es el dueño del estado de la partida (modo `ready|intro|playing|over`, vidas, combo, puntaje, spawner, cámara). Los enemigos le avisan cuando su golpe conecta con `scene.enemyStrikes(enemy)`.
 - Golpes del jugador: `onInput` elige el golpe, calcula el paso/acomodo para que la punta calce en `enemy.front()`, y lo deja en `pending` con el enemigo `locked`; `resolveHit` aplica daño/empujón/efectos cuando la animación llega a su `contactFrame`. Un toque nuevo resuelve el pendiente al instante. Durante un remate (`finisherActive`/`slowUntil`, dura toda la animación) enemigos y spawner reciben `dt * COMBO.slowmo` y el jugador es invulnerable.
 - `BootScene.measureStrikes` mide del atlas `contactFrame`, `reach` y `frameCount` de cada golpe y calcula `PLAYER.attackRange` (muta los objetos de `config.js`).
-- `UIScene` corre en paralelo y no se ve afectada por el zoom/corrimiento de la cámara del juego. Se comunica solo por eventos en `game.events`: `hud`, `mode`, `hurt`, `finisher`.
+- `UIScene` corre en paralelo y no se ve afectada por el zoom/corrimiento de la cámara del juego. Se comunica solo por eventos en `game.events`: `hud`, `mode`, `hurt`, `finisher`, `power`, `powerReady`, `powerBlast`, `muted`.
+- `systems/Audio.js` (`sound`): todo el audio está **sintetizado con Web Audio** (música trap a 150 BPM con secuenciador propio + efectos). Phaser tiene el audio desactivado. `sound.unlock()` se llama en el primer toque/tecla (requisito de los navegadores). En cámara lenta la música baja tempo/tono y se filtra (`setMusicState('slow')`).
 - `Enemy` es una máquina de estados (`approach → attack → recover`, `hurt`, `dead`) dibujada con Graphics (placeholder). Por lado hacen fila: `GameScene.update` ordena por distancia y solo el primero puede atacar.
 - `systems/Background.js`: capas con `scrollFactor` distinto; el parallax sale de que la cámara se corre hacia el lado del último ataque (`CAMERA.shift`). El zoom fija la altura `CAMERA.focusY` ajustando `scrollY`.
 - `public/assets/`: multiatlas que usa el juego, generado con `npm run atlas`. `BootScene` crea una animación por cada entrada de `duki_anims.json` (`counts`).
@@ -47,8 +48,11 @@ Plataforma: navegador (PC y celular), horizontal 1920x1080 con `Phaser.Scale.FIT
 - **Alcance**: cada golpe tiene su alcance real (medido del atlas). Si el enemigo queda lejos para ese golpe, Duki da un paso corto (máx. `COMBO.maxStep`) y vuelve al centro; si queda demasiado cerca, el enemigo se corre un poco hacia atrás. Si no hay nadie, el golpe sale al aire y el jugador queda vulnerable un instante (castigo).
 - **Impacto sincronizado**: no se saltean frames: la animación se **acelera** hasta el contacto (`contactTime`, ~0,07-0,09 s) y después sigue a `recoverSpeed`; así los frames quedan para la cámara lenta. El daño se aplica en el frame de contacto, con el enemigo congelado mientras tanto. La animación nunca bloquea el siguiente toque. El empujón se limita para que el enemigo no salga del alcance.
 - **Sin entrada caminando**: Duki arranca en el centro. Las animaciones `walk*` están cargadas pero sin uso.
-- **Golpe al aire**: solo castigo de tiempo, sin oscurecer al personaje. Al perder una vida parpadea rápido y es invulnerable exactamente ese tiempo.
-- **Zoom inicial** 1.12 (`CAMERA.baseZoom`).
+- **Golpe al aire**: sin castigo de tiempo ni texto; solo corta el combo (si no, spamear sería la mejor estrategia).
+- **Golpe recibido**: temblor fuerte, destello rojo en toda la pantalla (dos pulsos), parpadeo rápido e invulnerabilidad exactamente ese tiempo.
+- **Arranque**: la pantalla de inicio muestra a Duki muy cerca (`CAMERA.introZoom`); al tocar, la cámara se aleja hasta `baseZoom` (1.12) y ahí empieza la partida (modo `intro`).
+- **Barra de PODER** (arriba al centro): se carga con cada golpe que conecta (`POWER.perHit`, más extra por muerte). Llena, se dispara tocando izquierda y derecha casi a la vez (`POWER.simulWindow`; en PC espacio/flecha arriba): patada giratoria completa en cámara lenta que vuela a todos los enemigos en pantalla.
+- **Sonido**: música trap rápida, efectos de swing/impacto/daño, y efecto de "cinta que se frena" al entrar en cámara lenta. M silencia.
 - **Enemigos**: personas hostiles que entran caminando o corriendo directo hacia el jugador; al llegar pegan, y el tiempo de su golpe es el de una piña/patada natural (sin "carga" telegrafiada aparte). Golpearlos durante ese tiempo los interrumpe.
 - **Categorías de enemigo** por resistencia: normales mueren con 2-3 golpes; otras categorías con el doble o el triple. Cada golpe los empuja un poco hacia atrás. Valores a balancear jugando.
 - **Dificultad progresiva**: cada vez menos tiempo entre apariciones, enemigos más rápidos y más duros.

@@ -1,7 +1,13 @@
 // Todos los números de gameplay en un solo lugar, para ajustar jugando.
 
-export const W = 1920;
 export const H = 1080;
+// El ancho se adapta a la proporción de la pantalla: 1920 en 16:9 y más ancho en celulares,
+// así el juego ocupa todo el ancho (sin franjas negras) y las dos mitades para tocar llegan al borde.
+export function calcWidth() {
+  const aspect = typeof window !== 'undefined' ? window.innerWidth / window.innerHeight : 16 / 9;
+  return Math.round(H * Math.min(2.4, Math.max(16 / 9, aspect)));
+}
+export const W = calcWidth();
 export const FLOOR_Y = 900;          // línea donde apoyan los pies
 export const HORIZON_Y = 760;        // donde termina la calle y empiezan los edificios
 export const PLAYER_X = W / 2;
@@ -16,7 +22,6 @@ export const ANIM_LOOP = { idle: 12, walk: 24 };   // animaciones en loop y su f
 export const PLAYER = {
   scale: 1,
   lives: 3,
-  whiffRecovery: 0.38,   // segundos sin poder atacar después de pegarle al aire
   invulnAfterHit: 1.0,   // segundos de invulnerabilidad (y parpadeo) después de recibir un golpe
   blinkPeriod: 0.09,     // duración de cada parpadeo (prendido + apagado)
   // attackRange (alcance máximo, px desde el centro) se calcula al cargar: patada más larga + paso + medio enemigo.
@@ -64,6 +69,15 @@ export const FINISHERS = {
   kick: ['kickfin'],
 };
 
+// Barra de poder: se carga pegando y se dispara tocando izquierda y derecha a la vez
+// (en PC también con Espacio o flecha arriba). Vuela a todos los enemigos en pantalla.
+export const POWER = {
+  perHit: 0.05,          // carga por golpe que conecta (20 golpes = llena)
+  perKill: 0.03,         // extra por enemigo derrotado
+  simulWindow: 0.14,     // segundos entre un lado y el otro para contar como "a la vez"
+  speed: 1.3,            // velocidad de la animación (patada giratoria completa en cámara lenta)
+};
+
 export const ENEMY = {
   spawnOffset: 260,      // px fuera de pantalla donde aparecen
   contactDist: 190,      // distancia al centro desde la que pegan
@@ -108,11 +122,14 @@ export const CAMERA = {
   shift: 70,          // cuánto se corre la cámara hacia el lado del ataque (genera el parallax)
   shiftLerp: 0.07,
   idleReturn: 1.2,    // segundos sin tocar para volver al centro
-  baseZoom: 1.12,     // zoom de arranque
+  baseZoom: 1.12,     // zoom normal de juego
+  introZoom: 1.75,    // zoom en la pantalla de inicio; al empezar la cámara se aleja hasta baseZoom
+  introTime: 1.3,     // segundos que tarda en alejarse
   focusY: 700,        // altura que queda fija al hacer zoom (pecho del personaje)
   punchZoom: 0.035,   // zoom de impacto
   punchDecay: 0.35,   // por segundo
   hurtZoom: 0.12,
+  hurtShake: 0.024,   // intensidad del temblor al recibir un golpe
   hurtDecay: 0.25,
   comboZoomPer: 0.0025,
   comboZoomMax: 0.08,
