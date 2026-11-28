@@ -1,11 +1,13 @@
 import Phaser from 'phaser';
 import {
   W, H, FLOOR_Y, PLAYER_X, PLAYER, COMBO, STRIKES, CHAINS, FINISHERS, ENEMY, ENEMY_TYPES, DIFFICULTY, SCORE, CAMERA, POWER, HEAVY, RAGE,
+  SPAM, PERFECT, GRAB, BOTTLE, BYSTANDER, HEART, BOSS, WAVE, CHALLENGES,
 } from '../config.js';
 import { sound } from '../systems/Audio.js';
 import { createBackground } from '../systems/Background.js';
 import Player from '../entities/Player.js';
 import Enemy from '../entities/Enemy.js';
+import { Bystander, Heart, Bottle } from '../entities/Props.js';
 
 // Modos: 'ready' (pantalla de inicio) · 'intro' (la cámara se aleja) · 'playing' · 'over'
 export default class GameScene extends Phaser.Scene {
@@ -15,6 +17,8 @@ export default class GameScene extends Phaser.Scene {
     createBackground(this);
     this.player = new Player(this);
     this.enemies = [];
+    this.props = [];          // botellas, fans y corazones
+    this.waveTint = null;
     this.best = Number(localStorage.getItem(SCORE.bestKey) || 0);
     this.camX = 0;
     this.camSide = 0;
@@ -62,6 +66,20 @@ export default class GameScene extends Phaser.Scene {
   resetRun() {
     for (const e of this.enemies) e.destroy();
     this.enemies = [];
+    for (const p of this.props) p.remove();
+    this.props = [];
+    this.stumbleUntil = 0;
+    this.whiffTimes = [];
+    this.grab = null;
+    this.game.events.emit('grab', null);
+    this.bossPending = false;
+    this.bossCount = 0;
+    this.game.events.emit('boss', null);
+    this.wave = 1;
+    this.setWaveTint(null);
+    this.heartReadyAt = 0;
+    this.curStreak = 0;
+    this.initChallenges();
     this.lives = PLAYER.lives;
     this.score = 0;
     this.combo = 0;
@@ -107,6 +125,13 @@ export default class GameScene extends Phaser.Scene {
     if (this.mode !== 'playing' || side === 0) return;
 
     if (this.finisherActive) return;
+    // Trastabillando (por errar seguido) no se puede pegar
+    if (t < this.stumbleUntil) return;
+    // Agarrado: cada toque (de cualquier lado) suma para zafar
+    if (this.grab) { this.grabTap(); return; }
+
+    // El que se cubre y quedó en guardia contraataca si le das la espalda (pegás para el otro lado)
+    for (const e of this.enemies) if (e.alive && e.side === -side && e.state === 'block') e.counter();
 
     // Si el golpe anterior todavía no llegó al contacto, se resuelve ya
     if (this.pending) this.resolveHit();
@@ -115,14 +140,31 @@ export default class GameScene extends Phaser.Scene {
     this.camSide = side;
     this.player.face(side);
 
+    const rageMul = this.rage ? RAGE.speed : 1;
+    // Botella viniendo de ese lado: se devuelve (tiene prioridad, es lo que más urge)
+    const bottle = this.props.find((p) => p.kind === 'bottle' && p.side === side && p.targetable);
+    if (bottle) {
+      this.player.strike(STRIKES.cross, STRIKES.cross.contactTime / rageMul);
+      sound.swing('punch');
+      this.deflectBottle(bottle);
+      return;
+    }
+
     const target = this.findTarget(side);
     if (!target) {
-      this.player.strike(STRIKES.jab, STRIKES.jab.contactTime / (this.rage ? RAGE.speed : 1));
-      sound.swing('punch');
-      this.whiff();
+      // Sin enemigo al alcance: si hay un corazón lo agarra; si hay un fan, le pega (mal)
+      const prop = this.findProp(side);
+      const s = prop && prop.dist() > COMBO.punchFront ? STRIKES.kick1 : STRIKES.jab;
+      this.player.strike(s, s.contactTime / rageMul);
+      sound.swing(s.type);
+      if (prop?.kind === 'heart') this.collectHeart(prop);
+      else if (prop?.kind === 'bystander') this.hitBystander(prop);
+      else this.whiff(t);
       this.emitHud();
       return;
     }
+    // Perfecto: le pegás justo cuando arranca su golpe
+    const perfect = target.state === 'attack' && target.timer <= PERFECT.window;
 
     // La distancia elige el tipo; cada tipo alterna sus variantes; el timing arma la cadena
     const type = target.front() < COMBO.punchFront ? 'punch' : 'kick';
@@ -165,7 +207,7 @@ export default class GameScene extends Phaser.Scene {
     this.player.strike(strike, windup);
     sound.swing(strike.type);
     target.locked = true;
-    this.pending = { target, strike, at: t + windup, stepped: step > 1 };
+    this.pending = { target, strike, at: t + windup, stepped: step > 1, perfect };
 
     if (strike.slow) {
       // El remate se ve completo; mientras dura, el mundo va lento y no te pueden pegar
@@ -226,7 +268,9 @@ export default class GameScene extends Phaser.Scene {
     if (this.mode !== 'playing' || this.power < 1 || this.finisherActive) return false;
     const t = this.now();
     if (this.pending) this.resolveHit();
+    if (this.grab) this.endGrab();
     this.power = 0;
+    this.bump('powers');
     const strike = { ...STRIKES.kickfin, speed: POWER.speed, slow: true };
     const windup = strike.contactFrame / (24 * strike.speed);
     const total = strike.frameCount / (24 * strike.speed);
@@ -255,6 +299,7 @@ export default class GameScene extends Phaser.Scene {
     const blast = { ...STRIKES.kickfin, power: true };
     victims.forEach((v, i) => this.hitEnemy(v, blast, i));
     for (const e of this.enemies) e.locked = false;
+    for (const p of this.props) if (p.kind === 'bottle') p.shatter();
     this.power = 0;
     // La acción lenta termina en el impacto: los enemigos salen volando a velocidad normal
     this.slowUntil = this.now();
@@ -273,15 +318,25 @@ export default class GameScene extends Phaser.Scene {
   findTarget(side) {
     let best = null;
     for (const e of this.enemies) {
-      if (!e.alive || e.side !== side) continue;
+      if (!e.targetable || e.side !== side) continue;
       if (e.dist() <= PLAYER.attackRange && (!best || e.dist() < best.dist())) best = e;
+    }
+    return best;
+  }
+
+  // Fan o corazón al alcance de ese lado (solo si no hay ningún enemigo)
+  findProp(side) {
+    let best = null;
+    for (const p of this.props) {
+      if (!p.alive || p.side !== side || p.kind === 'bottle') continue;
+      if (p.dist() <= PLAYER.attackRange && (!best || p.dist() < best.dist())) best = p;
     }
     return best;
   }
 
   // El golpe llegó al frame de contacto: daño, empujón y efectos
   resolveHit() {
-    const { target, strike, stepped } = this.pending;
+    const { target, strike, stepped, perfect } = this.pending;
     this.pending = null;
     this.player.afterContact();
     if (stepped) this.player.returnHome(strike.slow ? 400 : 90);
@@ -294,7 +349,9 @@ export default class GameScene extends Phaser.Scene {
         if (e !== target && e.alive && e.side === target.side && e.dist() - target.dist() <= COMBO.sweepExtra) victims.push(e);
       }
     }
+    if (perfect) this.perfectHit(target);
     victims.forEach((v, i) => this.hitEnemy(v, strike, i));
+    if (strike.finisher) this.bump('finishers');
 
     const big = strike.finisher || strike.heavy;
     const heavy = strike.type === 'kick' || big;
@@ -314,24 +371,27 @@ export default class GameScene extends Phaser.Scene {
     if (target.guarding) {
       if (!big) {
         // Golpe común contra la guardia: no hace daño pero la rompe (la cadena sigue)
-        target.block();
+        const broke = target.block();
         this.combo++;
         this.maxCombo = Math.max(this.maxCombo, this.combo);
         this.addPower(POWER.perHit * 0.5);
-        sound.block();
-        this.sparks(hx, hy, 0x7fd7ff, 10);
-        this.popup(target.x, hy - 110, '¡GUARDIA!', '#7fd7ff', 36);
+        sound.block(broke);
+        this.sparks(hx, hy, 0x7fd7ff, broke ? 18 : 10);
+        if (broke) { this.popup(target.x, hy - 110, '¡ROTA!', '#7fd7ff', 44); this.bump('guards'); }
+        this.bump('combo', this.combo);
         return;
       }
       target.breakGuard();
+      this.bump('guards');
     }
     this.combo++;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
+    this.bump('combo', this.combo);
     const mult = this.mult();
     this.score += SCORE.hit * mult;
 
     // Que el empujón no lo saque del alcance (si no, el próximo toque pega al aire)
-    const kb = Math.max(0, Math.min(strike.knockback, PLAYER.attackRange - 30 - target.dist()));
+    const kb = Math.max(0, Math.min(strike.knockback, PLAYER.attackRange - 30 - target.dist())) * (target.type.boss ? BOSS.kbMul : 1);
     const killed = target.takeHit(strike, kb);
     sound.hit(strike.type, killed, strike.finisher || strike.heavy);
     this.addPower(POWER.perHit + (killed ? POWER.perKill : 0));
@@ -341,14 +401,201 @@ export default class GameScene extends Phaser.Scene {
       this.score += target.type.score * mult;
       this.enemies = this.enemies.filter((e) => e !== target);
       this.time.delayedCall(order * 60, () => this.popup(target.x, hy - 120, '+' + target.type.score * mult, '#ffd166', 46));
-    }
+      this.onKill(target);
+    } else if (target.type.boss) this.game.events.emit('boss', { hp: target.hp, max: target.maxHp });
     this.sparks(hx, hy, big || strike.type === 'kick' ? 0xffd166 : 0xffffff, strike.finisher ? 24 : big ? 18 : strike.type === 'kick' ? 14 : 8);
   }
 
-  // Golpe al aire: sin castigo de tiempo; solo se corta el combo (si no, spamear sería lo mejor)
-  whiff() {
+  // Golpe al aire: corta el combo. Uno suelto no se castiga; errar seguido (spam) hace trastabillar.
+  whiff(t = this.now()) {
     this.chainLast = -99;
     this.combo = 0;
+    this.whiffTimes = this.whiffTimes.filter((w) => t - w < SPAM.window);
+    this.whiffTimes.push(t);
+    if (this.whiffTimes.length >= SPAM.whiffs) {
+      this.whiffTimes = [];
+      this.stumbleUntil = t + SPAM.stumbleTime;
+      this.player.stumble(SPAM.stumbleTime);
+      sound.stumble();
+      this.popup(PLAYER_X, FLOOR_Y - 500, '¡TROPEZÓN!', '#aab0c8', 44);
+    }
+  }
+
+  // --- Cosas nuevas: perfecto, botellas, fans, corazones, agarre, jefe, oleadas, desafíos ---
+
+  perfectHit(target) {
+    const mult = this.mult();
+    this.score += PERFECT.score * mult;
+    this.addPower(PERFECT.power);
+    this.bump('perfects');
+    sound.perfect();
+    this.freezeUntil = this.now() + CAMERA.hitstop * 2.5;
+    this.popup(target.x, FLOOR_Y - 560, '¡PERFECTO!', '#9cff57', 48);
+  }
+
+  onKill(target) {
+    this.curStreak++;
+    this.bump('streak', this.curStreak);
+    this.bump('kills', this.kills);
+    if (target.type.boss) {
+      this.bossCount++;
+      this.bump('bosses');
+      this.addPower(1);
+      this.game.events.emit('boss', null);
+      sound.boss(true);
+      this.popup(PLAYER_X, FLOOR_Y - 600, '¡JEFE DERROTADO!', '#ffd166', 70);
+    }
+    if (this.kills % BOSS.every === 0) this.bossPending = true;
+    if (this.kills % WAVE.every === 0) {
+      this.wave++;
+      this.setWaveTint(WAVE.tints[(this.wave - 2) % WAVE.tints.length]);
+      sound.wave();
+      this.game.events.emit('wave', this.wave);
+    }
+    // A veces, si falta vida, aparece un corazón
+    const t = this.now();
+    if (this.lives < PLAYER.lives && t >= this.heartReadyAt && Math.random() < HEART.chance) {
+      this.heartReadyAt = t + HEART.cooldown;
+      this.props.push(new Heart(this, Math.random() < 0.5 ? -1 : 1));
+    }
+  }
+
+  // Color del fondo según la oleada (fundido entre uno y otro)
+  setWaveTint(tint) {
+    const old = this.waveTint;
+    if (old) this.tweens.add({ targets: old, alpha: 0, duration: 1200, onComplete: () => old.destroy() });
+    this.waveTint = null;
+    if (!tint) return;
+    const [color, alpha] = tint;
+    this.waveTint = this.add.rectangle(W / 2, H / 2, W * 1.8, H * 1.8, color, alpha).setScrollFactor(0).setDepth(3.9).setAlpha(0);
+    this.tweens.add({ targets: this.waveTint, alpha: 1, duration: 1200 });
+  }
+
+  throwBottle(enemy) {
+    this.props.push(new Bottle(this, enemy));
+    sound.throwBottle();
+  }
+
+  deflectBottle(b) {
+    b.deflect();
+    sound.deflect();
+    this.combo++;
+    this.maxCombo = Math.max(this.maxCombo, this.combo);
+    this.score += SCORE.hit * 5 * this.mult();
+    this.bump('deflects');
+    this.bump('combo', this.combo);
+    this.sparks(b.x, b.root.y, 0xffd166, 10);
+    this.popup(b.x, b.root.y - 80, '¡DEVUELTA!', '#ffd166', 40);
+    this.emitHud();
+  }
+
+  bottleHitsPlayer(b) {
+    sound.shatter();
+    b.shatter();
+    this.enemyStrikes(null);
+  }
+
+  bottleHitsThrower(b) {
+    const e = b.from;
+    sound.shatter();
+    b.shatter();
+    if (e.alive) {
+      this.hitEnemy(e, { ...STRIKES.cross, damage: BOTTLE.damage, knockback: 0 }, 0);
+      this.emitHud();
+    }
+  }
+
+  // Le pegaste a un fan: se va corriendo y perdés combo, poder y puntos
+  hitBystander(b) {
+    b.onHit();
+    this.whiffTimes = [];
+    this.chainLast = -99;
+    this.combo = 0;
+    this.power = Math.max(0, this.power - BYSTANDER.powerLoss);
+    this.score = Math.max(0, this.score - BYSTANDER.scoreLoss);
+    sound.innocent();
+    this.cameras.main.shake(150, 0.006);
+    this.popup(b.x, FLOOR_Y - 520, '¡ERA UN FAN!', '#ff3c5a', 48);
+  }
+
+  collectHeart(h) {
+    this.lives = Math.min(PLAYER.lives, this.lives + 1);
+    h.collect(PLAYER_X, FLOOR_Y - 300);
+    sound.heart();
+    this.popup(PLAYER_X, FLOOR_Y - 520, '+1 VIDA', '#ff3c5a', 52);
+  }
+
+  // Agarrador: si su golpe conecta te agarra (si sos invulnerable, falla)
+  enemyGrabs(enemy) {
+    const t = this.now();
+    if (this.mode !== 'playing' || t < this.invulnUntil || this.grab) { enemy.startRecover(); return; }
+    if (this.pending) this.resolveHit();
+    this.grab = { enemy, taps: 0, need: GRAB.taps, until: t + GRAB.time };
+    enemy.startGrab();
+    sound.grab();
+    this.cameras.main.shake(150, 0.008);
+    this.popup(enemy.x, FLOOR_Y - 520, '¡AGARRE!', '#ff7aa8', 50);
+    this.game.events.emit('grab', { taps: 0, need: GRAB.taps });
+  }
+
+  grabTap() {
+    const g = this.grab;
+    g.taps++;
+    this.cameras.main.shake(60, 0.004);
+    sound.swing('punch');
+    this.game.events.emit('grab', { taps: g.taps, need: g.need });
+    if (g.taps < g.need) return;
+    // Zafó: lo empuja y le pega
+    const e = g.enemy;
+    this.endGrab();
+    this.invulnUntil = Math.max(this.invulnUntil, this.now() + 0.4);
+    this.player.strike(STRIKES.kick2, STRIKES.kick2.contactTime);
+    sound.escape();
+    this.bump('escapes');
+    this.popup(PLAYER_X, FLOOR_Y - 520, '¡ZAFASTE!', '#9cff57', 52);
+    if (e.alive) {
+      this.hitEnemy(e, { ...STRIKES.kick2, damage: GRAB.throwDamage }, 0);
+      if (e.alive) e.pushBack(220, 200);
+    }
+    this.emitHud();
+  }
+
+  endGrab() {
+    const e = this.grab.enemy;
+    this.grab = null;
+    this.game.events.emit('grab', null);
+    e.releaseGrab();
+  }
+
+  // Desafíos de la partida
+  initChallenges() {
+    this.stats = {};
+    this.challenges = Phaser.Utils.Array.Shuffle([...CHALLENGES.list]).slice(0, CHALLENGES.perRun)
+      .map((c) => ({ ...c, prog: 0, done: false }));
+    this.challengesDone = 0;
+    this.game.events.emit('challenges', this.challenges);
+  }
+
+  // Suma (o fija el máximo, si viene value) a una estadística y revisa los desafíos
+  bump(stat, value) {
+    if (this.mode !== 'playing') return;
+    this.stats[stat] = value === undefined ? (this.stats[stat] || 0) + 1 : Math.max(this.stats[stat] || 0, value);
+    let changed = false;
+    for (const c of this.challenges) {
+      if (c.done || c.stat !== stat) continue;
+      c.prog = this.stats[stat];
+      changed = true;
+      if (c.prog >= c.goal) {
+        c.done = true;
+        this.challengesDone++;
+        this.score += CHALLENGES.bonus;
+        const total = Number(localStorage.getItem(CHALLENGES.totalKey) || 0) + 1;
+        localStorage.setItem(CHALLENGES.totalKey, String(total));
+        sound.challenge();
+        this.game.events.emit('challengeDone', c.text);
+      }
+    }
+    if (changed) this.game.events.emit('challenges', this.challenges);
   }
 
   mult() { return Math.min(SCORE.maxMult, 1 + Math.floor(this.combo / SCORE.comboStep)); }
@@ -359,6 +606,7 @@ export default class GameScene extends Phaser.Scene {
     const t = this.now();
     if (t < this.invulnUntil) return;
     this.lives--;
+    this.curStreak = 0;
     this.invulnUntil = t + PLAYER.invulnAfterHit;
     this.combo = 0;
     this.chainLast = -99;
@@ -396,13 +644,18 @@ export default class GameScene extends Phaser.Scene {
     }
     if (this.mode !== 'playing' || this.finisherActive || t < this.rageReadyAt) return;
     const alive = this.enemies.filter((e) => e.alive);
-    const onScreen = alive.filter((e) => e.dist() < W / 2 / this.cameras.main.zoom).length;
     const close = (side) => alive.filter((e) => e.side === side && e.dist() < RAGE.closeDist).length;
-    if (onScreen >= RAGE.crowd || (close(-1) >= RAGE.closeEach && close(1) >= RAGE.closeEach)) this.startRage(t);
+    const l = close(-1), r = close(1);
+    if (l >= 1 && r >= 1 && l + r >= RAGE.closeTotal) {
+      this.surroundedSince ??= t;
+      if (t - this.surroundedSince >= RAGE.surroundTime) this.startRage(t);
+    } else this.surroundedSince = null;
   }
 
   startRage(t) {
     this.rage = true;
+    this.bump('rages');
+    this.surroundedSince = null;
     this.rageStart = t;
     this.rageUntil = t + RAGE.duration;
     this.nextGhostAt = t;
@@ -454,21 +707,39 @@ export default class GameScene extends Phaser.Scene {
     return pool[0][0];
   }
 
-  spawn(side) {
+  boss() { return this.enemies.find((e) => e.alive && e.type.boss); }
+
+  spawn(side, key = this.pickType()) {
     const count = this.enemies.filter((e) => e.alive && e.side === side).length;
-    if (count >= DIFFICULTY.maxAlivePerSide) return false;
-    const key = this.pickType();
-    this.enemies.push(new Enemy(this, side, key, ENEMY_TYPES[key], this.mods()));
-    return true;
+    if (count >= (this.boss() ? BOSS.maxPerSide : DIFFICULTY.maxAlivePerSide)) return false;
+    const e = new Enemy(this, side, key, ENEMY_TYPES[key], this.mods());
+    this.enemies.push(e);
+    return e;
+  }
+
+  spawnBoss() {
+    this.bossPending = false;
+    const e = this.spawn(Math.random() < 0.5 ? -1 : 1, 'boss') || this.spawn(1, 'boss') || this.spawn(-1, 'boss');
+    if (!e) { this.bossPending = true; return; }
+    e.maxHp = e.hp = ENEMY_TYPES.boss.hp[0] + this.bossCount * BOSS.hpPerBoss;
+    e.drawPips();
+    sound.boss(false);
+    this.game.events.emit('boss', { hp: e.hp, max: e.maxHp, intro: true });
   }
 
   updateSpawner(dt) {
     this.spawnTimer -= dt;
     if (this.spawnTimer > 0) return;
+    const boss = this.boss();
+    if (this.bossPending && !boss) this.spawnBoss();
     const side = Math.random() < 0.5 ? -1 : 1;
     if (!this.spawn(side)) this.spawn(-side);
-    if (this.kills >= DIFFICULTY.doubleSpawnFromKills && Math.random() < DIFFICULTY.doubleSpawnChance) this.spawn(-side);
-    this.spawnTimer = this.spawnInterval() * Phaser.Math.FloatBetween(0.8, 1.2);
+    if (!boss && this.kills >= DIFFICULTY.doubleSpawnFromKills && Math.random() < DIFFICULTY.doubleSpawnChance) this.spawn(-side);
+    // Fans que cruzan a sacarse una foto
+    if (this.kills >= BYSTANDER.fromKills && Math.random() < BYSTANDER.chance && !this.props.some((p) => p.kind === 'bystander')) {
+      this.props.push(new Bystander(this, Math.random() < 0.5 ? -1 : 1));
+    }
+    this.spawnTimer = this.spawnInterval() * Phaser.Math.FloatBetween(0.8, 1.2) * (boss ? BOSS.spawnSlow : 1);
   }
 
   // --- Loop ---
@@ -483,6 +754,12 @@ export default class GameScene extends Phaser.Scene {
 
     this.updatePowerHold(t);
     this.updateRage(t);
+    // No zafaste a tiempo: te pega
+    if (this.grab && t >= this.grab.until) {
+      const e = this.grab.enemy;
+      this.endGrab();
+      this.enemyStrikes(e);
+    }
 
     // Durante un remate el resto del mundo va en cámara lenta (y en furia, un poco más lento)
     const slow = t < this.slowUntil;
@@ -494,8 +771,11 @@ export default class GameScene extends Phaser.Scene {
     const frozen = t < this.freezeUntil || this.mode === 'over';
     for (const side of [-1, 1]) {
       const row = this.enemies.filter((e) => e.alive && e.side === side).sort((a, b) => a.dist() - b.dist());
-      row.forEach((e, i) => e.update(worldDt, ENEMY.contactDist + i * ENEMY.spacing, i === 0, frozen));
+      // Mientras te agarran, los demás no pegan
+      row.forEach((e, i) => e.update(worldDt, ENEMY.contactDist + i * ENEMY.spacing, i === 0 && !this.grab, frozen));
     }
+    if (!frozen) for (const p of this.props) p.update(worldDt);
+    this.props = this.props.filter((p) => p.alive);
 
     this.player.update(dt);
     if (this.finisherActive && !slow && !this.pending && this.powerAt === null) this.finisherActive = false;
@@ -569,6 +849,7 @@ export default class GameScene extends Phaser.Scene {
       lives: this.lives, maxLives: PLAYER.lives, score: this.score, best: this.best,
       combo: this.combo, mult: this.mult(), power: this.power, kills: this.kills, maxCombo: this.maxCombo,
       newBest: this.newBest, mode: this.mode,
+      challengesDone: this.challengesDone, challengesTotal: CHALLENGES.perRun,
     };
   }
 

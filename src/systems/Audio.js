@@ -234,10 +234,95 @@ class Sound {
     this.hiss(t, 0.4, 0.4, b, 'bandpass', 600, 1.5, 4000);
   }
 
-  // Golpe contra la guardia: seco y metálico
-  block() {
+  stumble() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, b = this.sfxBus;
+    this.tone('triangle', 300, t, 0.25, 0.25, b, 120, 0.2);
+    this.tone('triangle', 220, t + 0.12, 0.25, 0.2, b, 90, 0.2);
+  }
+
+  grab() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, b = this.sfxBus;
+    this.tone('sawtooth', 140, t, 0.3, 0.3, b, 90, 0.25);
+    this.hiss(t, 0.2, 0.4, b, 'lowpass', 900);
+  }
+
+  escape() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, b = this.sfxBus;
+    [60, 67, 72].forEach((n, i) => this.tone('square', midi(n), t + i * 0.05, 0.15, 0.15, b));
+    this.hiss(t, 0.2, 0.4, b, 'bandpass', 2000, 1, 500);
+  }
+
+  throwBottle() {
+    if (!this.ctx) return;
+    this.hiss(this.ctx.currentTime, 0.15, 0.2, this.sfxBus, 'bandpass', 700, 1.5, 1800);
+  }
+
+  deflect() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, b = this.sfxBus;
+    this.tone('square', 900, t, 0.1, 0.25, b, 1400, 0.08);
+    this.hiss(t, 0.06, 0.5, b, 'highpass', 3000);
+  }
+
+  shatter() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, b = this.sfxBus;
+    for (let i = 0; i < 4; i++) this.tone('triangle', 2000 + Math.random() * 2500, t + i * 0.02, 0.08, 0.12, b);
+    this.hiss(t, 0.15, 0.4, b, 'highpass', 4000);
+  }
+
+  heart() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    [72, 76, 79, 84].forEach((n, i) => this.tone('triangle', midi(n), t + i * 0.06, 0.2, 0.2, this.sfxBus));
+  }
+
+  innocent() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, b = this.sfxBus;
+    this.tone('square', midi(52), t, 0.25, 0.18, b);
+    this.tone('square', midi(47), t + 0.18, 0.35, 0.18, b);
+  }
+
+  perfect() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, b = this.sfxBus;
+    this.tone('sine', midi(88), t, 0.25, 0.25, b);
+    this.tone('triangle', midi(95), t + 0.04, 0.2, 0.15, b);
+  }
+
+  // Jefe: entrada amenazante, o fanfarria al derrotarlo
+  boss(defeated) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, b = this.sfxBus;
+    if (defeated) {
+      [60, 64, 67, 72, 76].forEach((n, i) => this.tone('square', midi(n), t + i * 0.08, 0.3, 0.14, b));
+      return;
+    }
+    this.tone('sawtooth', 55, t, 1.2, 0.35, b, 40, 1);
+    [45, 44, 43].forEach((n, i) => this.tone('square', midi(n), t + i * 0.25, 0.3, 0.15, b));
+  }
+
+  wave() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    [64, 69, 76].forEach((n, i) => this.tone('sawtooth', midi(n), t + i * 0.08, 0.25, 0.1, this.sfxBus));
+  }
+
+  challenge() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    [72, 79, 84, 88].forEach((n, i) => this.tone('square', midi(n), t + i * 0.07, 0.18, 0.12, this.sfxBus));
+  }
+
+  // Golpe contra la guardia: seco y metálico
+  block(broke = false) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, b = this.sfxBus;
+    if (broke) this.hiss(t, 0.25, 0.6, b, 'bandpass', 3000, 1, 500);
     this.tone('square', 620, t, 0.08, 0.25, b, 380, 0.06);
     this.tone('triangle', 1240, t, 0.12, 0.15, b);
     this.hiss(t, 0.05, 0.4, b, 'highpass', 2500);

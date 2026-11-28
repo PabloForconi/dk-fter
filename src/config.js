@@ -94,9 +94,11 @@ export const POWER = {
 
 // Furia: cuando te acosan muchos enemigos, Duki se acelera unos segundos y deja una estela de fantasmas.
 export const RAGE = {
-  crowd: 6,              // enemigos en pantalla para que se active...
-  closeEach: 2,          // ...o al menos estos cerca de cada lado a la vez
-  closeDist: 480,        // "cerca": a menos de esta distancia del centro
+  // Se activa cuando te rodean de cerca: closeTotal enemigos pegados (de los dos lados, al menos uno
+  // de cada uno) durante surroundTime segundos seguidos. Enemigos entrando a pantalla no cuentan.
+  closeDist: 340,        // "pegado": a menos de esta distancia del centro (fila: 190, 290, ...)
+  closeTotal: 4,
+  surroundTime: 0.4,
   duration: 4,           // segundos
   extendPerKill: 0.25,   // cada muerte durante la furia la estira
   maxDuration: 6,
@@ -120,14 +122,115 @@ export const ENEMY = {
   rushDist: 560,         // desde esta distancia al centro, embisten (corren el último tramo)
   rushMul: 1.9,          // multiplicador de velocidad en la embestida
   halfWidth: 48,         // medio ancho del cuerpo (a escala 1): el frente es distancia - halfWidth
-  // Guardia (tipo con guard): el primer golpe solo rompe la guardia; queda abierta guardOpen segundos.
-  // Los golpes pesados, remates y el poder la rompen y pegan igual.
-  guardOpen: 0.9,
-  guardKnock: 30,
+  // Los golpes pesados, remates y el poder rompen la guardia de una y pegan igual.
+  // Guardia (tipo con guardHits): hay que pegarle guardHits golpes seguidos para romperla; cada golpe
+  // bloqueado lo deja "en guardia" counterWindow segundos: si en ese tiempo no le volvés a pegar,
+  // o pegás para el otro lado, contraataca rápido (counterTime). Rota, queda abierta guardOpen segundos.
+  guardOpen: 1.2,
+  guardKnock: 20,
+  counterWindow: 0.6,
+  counterTime: 0.36,
   // Amague (tipo con feints): frena justo afuera del alcance y hace como que pega; si tocás, pegás al aire
   feintMargin: 60,       // px más allá del alcance de Duki donde frena a amagar
   feintTime: 0.34,
   feintBack: 50,         // al terminar el amague da un saltito atrás
+  // Tirador (bottles): se queda a throwDist y tira botellas cada throwEvery s; cuando se le acaban, entra a pegar
+  throwDist: 640,
+  throwEvery: 1.7,
+  throwWind: 0.3,        // lo que tarda el movimiento de tirar
+  // Saltarín (jumps): a jumpDist salta por encima de Duki y cae del otro lado
+  jumpDist: 420,
+  jumpTime: 0.7,
+  jumpHeight: 420,
+};
+
+// Anti-spam: errar seguido hace trastabillar a Duki (un error suelto no se castiga)
+export const SPAM = {
+  whiffs: 2,             // golpes al aire...
+  window: 0.6,           // ...dentro de este tiempo
+  stumbleTime: 0.5,      // segundos sin poder pegar
+};
+
+// Golpe perfecto: pegarle justo cuando arranca su ataque
+export const PERFECT = {
+  window: 0.1,           // segundos desde que el enemigo empezó a pegar
+  score: 50,
+  power: 0.03,
+};
+
+// Agarrador (grab): si su golpe conecta te agarra; hay que tocar 'taps' veces (cualquier lado) en 'time' s
+export const GRAB = {
+  taps: 7,
+  time: 1.6,
+  throwDamage: 1,
+};
+
+// Botellas del tirador: tocás su lado cuando viene y la devolvés (le pega a él)
+export const BOTTLE = {
+  speed: 620,
+  backSpeed: 1300,
+  arc: 90,
+  deflectRange: 380,     // desde esta distancia al centro se puede devolver
+  hitDist: 80,           // a esta distancia te pega
+  damage: 3,
+};
+
+// Fans que cruzan a sacarse una foto: no hay que pegarles (castiga tocar a ciegas)
+export const BYSTANDER = {
+  fromKills: 5,
+  chance: 0.12,          // probabilidad en cada aparición
+  speed: 200,
+  fleeSpeed: 750,
+  spawnOffset: 200,
+  stopDist: [280, 400],
+  poseTime: [1.6, 2.6],
+  powerLoss: 0.25,
+  scoreLoss: 300,
+};
+
+// Corazón de vida: a veces, si te falta vida; se agarra tocando su lado
+export const HEART = {
+  chance: 0.05,          // por enemigo derrotado
+  cooldown: 25,          // segundos mínimos entre corazones
+  speed: 320,
+  hoverDist: 250,
+  life: 3.5,
+};
+
+// Jefe cada 'every' muertes (más vida cada vez). Mientras está, aparecen menos enemigos.
+export const BOSS = {
+  every: 50,
+  hpPerBoss: 10,
+  spawnSlow: 2,          // el intervalo de aparición se multiplica por esto
+  maxPerSide: 2,
+  kbMul: 0.4,            // empujón reducido
+  armorHits: 3,          // mientras pega, recién lo interrumpe este número de golpes comunes (los pesados, siempre)
+};
+
+// Oleadas: cada 'every' muertes cartel y cambio de color del fondo (hora del día)
+export const WAVE = {
+  every: 25,
+  tints: [[0xff7a3a, 0.2], [0xff2f6d, 0.18], [0x3affc8, 0.14], [0x3a6bff, 0.22], [0xffd166, 0.16]],
+};
+
+// Desafíos: 'perRun' al azar por partida; cada uno da 'bonus' puntos
+export const CHALLENGES = {
+  perRun: 3,
+  bonus: 1000,
+  totalKey: 'dkfter.challenges',
+  list: [
+    { stat: 'streak',    goal: 15, text: 'MATÁ 15 SIN QUE TE PEGUEN' },
+    { stat: 'finishers', goal: 5,  text: 'HACÉ 5 REMATES' },
+    { stat: 'guards',    goal: 3,  text: 'ROMPÉ 3 GUARDIAS' },
+    { stat: 'perfects',  goal: 5,  text: 'METÉ 5 PERFECTOS' },
+    { stat: 'deflects',  goal: 2,  text: 'DEVOLVÉ 2 BOTELLAS' },
+    { stat: 'combo',     goal: 40, text: 'COMBO DE 40' },
+    { stat: 'powers',    goal: 2,  text: 'USÁ EL PODER 2 VECES' },
+    { stat: 'escapes',   goal: 1,  text: 'ZAFÁ DE UN AGARRE' },
+    { stat: 'rages',     goal: 2,  text: 'ENTRÁ EN FURIA 2 VECES' },
+    { stat: 'bosses',    goal: 1,  text: 'DERROTÁ A UN JEFE' },
+    { stat: 'kills',     goal: 80, text: 'DERROTÁ 80 ENEMIGOS' },
+  ],
 };
 
 // hp: [mín, máx]. attackTime: lo que dura su golpe desde que arranca hasta que conecta.
@@ -138,8 +241,14 @@ export const ENEMY_TYPES = {
   runner: { hp: [2, 2], speed: 580, attackTime: 0.32, color: 0xf6ae2d, scale: 0.92, score: 150, unlockKills: 4,  weight: 3 },
   tough:  { hp: [5, 6], speed: 230, attackTime: 0.46, color: 0x8e6bd1, scale: 1.12, score: 300, unlockKills: 10, weight: 2 },
   feint:  { hp: [2, 3], speed: 340, attackTime: 0.36, color: 0xe86fd0, scale: 0.96, score: 200, unlockKills: 6,  weight: 2, feints: [1, 2] },
-  guard:  { hp: [3, 4], speed: 260, attackTime: 0.44, color: 0x3fa34d, scale: 1.05, score: 250, unlockKills: 8,  weight: 2, guard: true },
+  guard:  { hp: [3, 4], speed: 260, attackTime: 0.44, color: 0x3fa34d, scale: 1.05, score: 250, unlockKills: 8,  weight: 2, guard: true, guardHits: [2, 3] },
   brute:  { hp: [8, 9], speed: 200, attackTime: 0.5,  color: 0x2e86ab, scale: 1.25, score: 500, unlockKills: 22, weight: 1.5 },
+  thrower: { hp: [2, 2], speed: 300, attackTime: 0.42, color: 0xb5651d, scale: 0.98, score: 200, unlockKills: 12, weight: 1.5, bottles: [2, 3] },
+  jumper:  { hp: [2, 2], speed: 420, attackTime: 0.36, color: 0x29e7cd, scale: 0.9,  score: 200, unlockKills: 16, weight: 1.5, jumps: true },
+  grabber: { hp: [3, 4], speed: 280, attackTime: 0.5,  color: 0x7d8597, scale: 1.15, score: 300, unlockKills: 20, weight: 1.3, grab: true },
+  // El jefe no sale al azar (unlockKills Infinity): aparece cada BOSS.every muertes
+  boss:    { hp: [40, 40], speed: 170, attackTime: 0.5, color: 0xb3001b, scale: 1.45, score: 3000, unlockKills: Infinity, weight: 0,
+             guard: true, guardHits: [3, 3], guardOpen: 0.8, feints: [1, 2], armor: true, boss: true },
 };
 
 // La dificultad sube con la cantidad de enemigos derrotados.

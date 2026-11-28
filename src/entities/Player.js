@@ -61,6 +61,18 @@ export default class Player {
     this.scene.tweens.add({ targets: g, alpha: 0, duration: RAGE.ghostLife * 1000, onComplete: () => g.destroy() });
   }
 
+  // Tropezón (por errar seguido): se tambalea sobre los pies, grisáceo
+  stumble(seconds) {
+    this.sprite.play('idle');
+    this.sprite.setTint(0x9aa0c0);
+    this.stumbleTween?.stop();
+    const done = () => { this.sprite.setAngle(0); this.sprite.clearTint(); };
+    this.stumbleTween = this.scene.tweens.add({
+      targets: this.sprite, angle: { from: -7, to: 7 }, duration: 90, yoyo: true,
+      repeat: Math.max(0, Math.round(seconds / 0.18) - 1), onComplete: done, onStop: done,
+    });
+  }
+
   hurt(invulnSeconds) {
     this.sprite.setTint(0xff5555);
     this.scene.time.delayedCall(140, () => this.sprite.clearTint());
@@ -77,7 +89,8 @@ export default class Player {
   reset() {
     this.moveTween?.stop();
     this.blinkTween?.stop();
-    this.sprite.setAlpha(1).clearTint();
+    this.stumbleTween?.stop();
+    this.sprite.setAlpha(1).setAngle(0).clearTint();
     this.sprite.x = PLAYER_X;
     this.face(1);
     this.sprite.play('idle');

@@ -39,6 +39,22 @@ export default class UIScene extends Phaser.Scene {
       txt(W - SIDE - 30, H - 90, '▶', 60, '#ffffff').setOrigin(0.5).setAlpha(0.18),
     ]);
 
+    // Desafíos de la partida (arriba a la izquierda, debajo de las vidas)
+    this.challengeText = txt(SIDE, 112, '', 22, '#e6e9f5', { strokeThickness: 5, lineSpacing: 6 });
+    this.challengeBanner = txt(W / 2, 300, '', 40, '#9cff57', { align: 'center', strokeThickness: 8 }).setOrigin(0.5).setDepth(9).setVisible(false);
+
+    // Agarre: "¡TOCÁ RÁPIDO!" con barra
+    this.grabText = txt(W / 2, 290, '¡TOCÁ RÁPIDO!', 56, '#ff7aa8', { strokeThickness: 10 }).setOrigin(0.5).setVisible(false);
+    this.grabBg = this.add.rectangle(W / 2, 360, 420, 26, 0x0b0d14, 0.85).setStrokeStyle(3, 0xff7aa8).setVisible(false);
+    this.grabFill = this.add.rectangle(W / 2 - 205, 360, 410, 16, 0xff7aa8).setOrigin(0, 0.5).setScale(0, 1).setVisible(false);
+    this.tweens.add({ targets: this.grabText, scale: 1.1, duration: 120, yoyo: true, repeat: -1 });
+
+    // Jefe: barra de vida abajo al centro
+    this.bossLabel = txt(W / 2, H - 120, 'JEFE', 26, '#ff3c5a', { strokeThickness: 6 }).setOrigin(0.5).setVisible(false);
+    this.bossBg = this.add.rectangle(W / 2, H - 82, 720, 26, 0x0b0d14, 0.85).setStrokeStyle(3, 0xff3c5a).setVisible(false);
+    this.bossFill = this.add.rectangle(W / 2 - 355, H - 82, 710, 16, 0xff3c5a).setOrigin(0, 0.5).setVisible(false);
+    this.bigText = txt(W / 2, H / 2 - 120, '', 150, '#ff3c5a', { strokeThickness: 18 }).setOrigin(0.5).setDepth(9).setVisible(false);
+
     // Furia: bordes rojos que laten
     const edge = this.add.graphics().setDepth(3).setVisible(false);
     const R = 0xff2a1a, EW = 240;
@@ -77,6 +93,7 @@ export default class UIScene extends Phaser.Scene {
     const handlers = {
       hud: this.onHud, mode: this.onMode, hurt: this.onHurt, finisher: this.onFinisher,
       powerReady: this.onPowerReady, powerBlast: this.onPowerBlast, muted: this.onMuted, rage: this.onRage,
+      challenges: this.onChallenges, challengeDone: this.onChallengeDone, grab: this.onGrab, boss: this.onBoss, wave: this.onWave,
     };
     const ev = this.game.events;
     for (const [name, fn] of Object.entries(handlers)) ev.on(name, fn, this);
@@ -137,6 +154,44 @@ export default class UIScene extends Phaser.Scene {
     this.tweens.add({ targets: f, alpha: 0, scale: 1.3, delay: 600, duration: 250, ease: 'Quad.in', onComplete: () => f.setVisible(false) });
   }
 
+  onChallenges(list) {
+    this.challengeText.setText(list.map((c) => `${c.done ? '●' : '○'} ${c.text}  ${Math.min(c.prog, c.goal)}/${c.goal}`).join('\n'));
+  }
+
+  onChallengeDone(text) {
+    const b = this.challengeBanner;
+    this.tweens.killTweensOf(b);
+    b.setText('¡DESAFÍO CUMPLIDO!\n' + text).setVisible(true).setAlpha(0).setScale(1.4);
+    this.tweens.add({ targets: b, alpha: 1, scale: 1, duration: 200, ease: 'Back.out' });
+    this.tweens.add({ targets: b, alpha: 0, delay: 1400, duration: 300, onComplete: () => b.setVisible(false) });
+  }
+
+  onGrab(g) {
+    const on = !!g;
+    for (const o of [this.grabText, this.grabBg, this.grabFill]) o.setVisible(on);
+    if (on) this.grabFill.setScale(g.taps / g.need, 1);
+  }
+
+  onBoss(b) {
+    const on = !!b;
+    for (const o of [this.bossLabel, this.bossBg, this.bossFill]) o.setVisible(on);
+    if (!on) return;
+    this.tweens.killTweensOf(this.bossFill);
+    this.tweens.add({ targets: this.bossFill, scaleX: Math.max(0, b.hp / b.max), duration: 150 });
+    if (b.intro) this.showBig('¡JEFE!', '#ff3c5a');
+  }
+
+  onWave(n) { this.showBig('OLEADA ' + n, '#ffd166'); }
+
+  // Cartel grande al centro que entra y se va
+  showBig(text, color) {
+    const f = this.bigText;
+    this.tweens.killTweensOf(f);
+    f.setText(text).setColor(color).setVisible(true).setAlpha(0).setScale(2);
+    this.tweens.add({ targets: f, alpha: 1, scale: 1, duration: 220, ease: 'Back.out' });
+    this.tweens.add({ targets: f, alpha: 0, scale: 1.3, delay: 900, duration: 300, ease: 'Quad.in', onComplete: () => f.setVisible(false) });
+  }
+
   onMuted(muted) {
     this.muteText.setText(muted ? 'SIN SONIDO (M)' : 'SONIDO (M)');
   }
@@ -146,6 +201,7 @@ export default class UIScene extends Phaser.Scene {
     this.mode = mode;
     const overlay = mode === 'ready' || mode === 'over';
     this.hints.setVisible(!overlay);
+    this.challengeText.setVisible(mode !== 'ready');
 
     if (mode === 'intro') {
       // Al tocar: el negro y el texto se funden mientras la cámara se aleja
@@ -181,7 +237,8 @@ export default class UIScene extends Phaser.Scene {
       this.divider.setVisible(true);
       this.sub.setText(
         'PUNTAJE ' + h.score.toLocaleString('es-AR') + (h.newBest ? '  ·  ¡NUEVO RÉCORD!' : '') +
-        '\nENEMIGOS ' + h.kills + '  ·  MEJOR COMBO ' + h.maxCombo);
+        '\nENEMIGOS ' + h.kills + '  ·  MEJOR COMBO ' + h.maxCombo +
+        '  ·  DESAFÍOS ' + h.challengesDone + '/' + h.challengesTotal);
       this.pcHint.setVisible(false);
       this.cta.setText('');
       this.time.delayedCall(800, () => { if (this.mode === 'over') this.cta.setText('TOCÁ PARA REINTENTAR'); });
