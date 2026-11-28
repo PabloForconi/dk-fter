@@ -1,0 +1,425 @@
+<meta charset="utf-8">
+<title>Visor de animaciones Duko</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600;700&display=swap">
+<style>
+/* Layout: escenario grande arriba a la izquierda con los controles debajo; lista de animaciones a la derecha (abajo en el celu). */
+:root {
+  --bg: #12111c;          /* noche */
+  --panel: #1c1a2b;
+  --line: #2f2c45;
+  --fg: #ece9f6;
+  --muted: #9a95b8;
+  --accent: #ff3c8a;      /* neón rosa, como los carteles del juego */
+  --accent2: #3ce7c8;     /* neón agua: marcas de rango */
+  --sel: #2b2545;
+  --display: 'Anton', Impact, 'Arial Black', sans-serif;
+  --body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { background: var(--bg); color: var(--fg); }
+body { font-family: var(--body); font-size: 14px; }
+.wrap { padding-block: 14px 28px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); max-width: 1400px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+h1 { font-family: var(--display); font-weight: 400; font-size: 30px; letter-spacing: .02em; margin: 0; text-transform: uppercase; }
+h1 span { color: var(--accent); }
+.sub { color: var(--muted); }
+.main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
+@media (max-width: 860px) { .main { grid-template-columns: minmax(0, 1fr); } }
+.col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.stage { position: relative; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: #000; }
+canvas#c { display: block; width: 100%; height: clamp(300px, 58vh, 600px); touch-action: manipulation; }
+.badge { position: absolute; left: 10px; top: 8px; max-width: calc(100% - 110px); overflow-wrap: anywhere; line-height: 1.15; font-family: var(--display); font-size: clamp(15px, 2vw, 22px); letter-spacing: .03em; text-shadow: 0 2px 0 #000; pointer-events: none; }
+.badge small { font-family: var(--body); font-size: 12px; color: var(--muted); display: block; letter-spacing: 0; text-shadow: none; }
+.count { position: absolute; right: 10px; top: 8px; font: 700 18px var(--body); font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 #000; pointer-events: none; }
+.bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+button, select, input[type=number], input[type=text] { font: 600 13px var(--body); color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.on { background: var(--accent); border-color: var(--accent); color: #12111c; }
+button.big { min-width: 44px; font-size: 16px; }
+input[type=number] { width: 70px; font-variant-numeric: tabular-nums; }
+label.l { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.scrub { position: relative; height: 34px; }
+.scrub input { width: 100%; margin: 0; position: absolute; inset: 8px 0 auto; accent-color: var(--accent); }
+.range { position: absolute; top: 2px; height: 6px; background: var(--accent2); border-radius: 3px; opacity: .85; pointer-events: none; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.panel h2 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 18px; letter-spacing: .03em; text-transform: uppercase; }
+.panel p { margin: 0; color: var(--muted); line-height: 1.45; }
+.list { display: flex; flex-direction: column; gap: 2px; max-height: calc(58vh + 160px); overflow: auto; }
+@media (max-width: 860px) { .list { max-height: 320px; } }
+.list h3 { margin: 10px 0 4px; font: 700 11px var(--body); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.list h3:first-child { margin-top: 0; }
+.list h4 { margin: 8px 0 2px 8px; font: 600 12px var(--body); color: var(--accent2); }
+.item { text-align: left; background: transparent; border: 0; border-radius: 6px; padding: 7px 8px; display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
+.item:hover { background: var(--sel); }
+.item.cur { background: var(--sel); box-shadow: inset 3px 0 0 var(--accent); }
+.item small { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.item .pick { color: var(--accent2); }
+code, pre { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+pre { margin: 0; background: #0d0c15; border: 1px solid var(--line); border-radius: 7px; padding: 10px; white-space: pre-wrap; word-break: break-all; max-height: 220px; overflow: auto; }
+.hide { display: none !important; }
+.keys { color: var(--muted); font-size: 12px; }
+kbd { font: 600 11px var(--body); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; color: var(--fg); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Visor <span>Duko</span></h1>
+    <span class="sub" id="sub">Cargando animaciones…</span>
+  </header>
+
+  <div class="main">
+    <div class="col">
+      <div class="stage">
+        <canvas id="c"></canvas>
+        <div class="badge" id="badge"></div>
+        <div class="count" id="count"></div>
+      </div>
+
+      <div class="scrub">
+        <div class="range" id="rangeBar"></div>
+        <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Cuadro">
+      </div>
+
+      <div class="bar">
+        <button class="big" id="prevAnim" title="Animación anterior">⏮</button>
+        <button class="big" id="back" title="Cuadro anterior (←)">◀</button>
+        <button class="big on" id="play" title="Reproducir / pausar (espacio)">❚❚</button>
+        <button class="big" id="fwd" title="Cuadro siguiente (→)">▶</button>
+        <button class="big" id="nextAnim" title="Animación siguiente">⏭</button>
+        <button id="all">Ver todas seguidas</button>
+        <label class="l">Velocidad
+          <select id="speed"><option value="0.1">0,1x</option><option value="0.25">0,25x</option><option value="0.5">0,5x</option><option value="1" selected>1x</option><option value="2">2x</option></select>
+        </label>
+        <label class="l">fps
+          <select id="fps"><option value="">propio</option><option>8</option><option>12</option><option>18</option><option>24</option><option>30</option></select>
+        </label>
+      </div>
+
+      <div class="bar">
+        <label class="l">Fondo
+          <select id="bgSel"><option value="calle">Calle</option><option value="cuad">Cuadriculado</option><option value="gris">Gris</option><option value="verde">Verde</option><option value="blanco">Blanco</option></select>
+        </label>
+        <label class="l">Zoom
+          <select id="zoom"><option value="0.75">0,75x</option><option value="1" selected>1x</option><option value="1.5">1,5x</option><option value="2">2x</option><option value="3">3x (cámara lenta)</option></select>
+        </label>
+        <button id="flip" title="Espejar (mirando a la izquierda)">Espejar</button>
+        <button id="shadowBtn" title="La sombra que dibuja el juego debajo de Duki (no es parte de la animación)">Sombra del juego</button>
+        <button id="onion" title="Muestra en transparencia el primer cuadro del rango, para ver si el loop empalma">Fantasma del inicio</button>
+        <label class="l">Comparar con
+          <select id="cmp"><option value="">nada</option></select>
+        </label>
+      </div>
+      <div class="keys"><kbd>espacio</kbd> pausa · <kbd>←</kbd><kbd>→</kbd> cuadro a cuadro · <kbd>↑</kbd><kbd>↓</kbd> otra animación · <kbd>I</kbd> desde acá · <kbd>O</kbd> hasta acá</div>
+    </div>
+
+    <div class="col">
+      <div class="panel" id="pickPanel">
+        <h2>Usar esta toma</h2>
+        <p id="pickHelp">Marcá desde qué cuadro hasta cuál sirve y con qué nombre va al juego. Mientras haya rango, se repite solo ese tramo.</p>
+        <p id="accHelp" class="hide">Tramo elegido solo: de la guardia a la guardia y sin cuadros repetidos, como las animaciones viejas. Para pasarla al juego:</p>
+        <pre id="accCmd" class="hide"></pre>
+        <div id="pickCtl" class="col">
+        <div class="bar">
+          <button id="setIn">Desde acá</button>
+          <input type="number" id="inN" min="0" aria-label="Desde">
+          <button id="setOut">Hasta acá</button>
+          <input type="number" id="outN" min="0" aria-label="Hasta">
+        </div>
+        <div class="bar">
+          <label class="l">Nombre
+            <select id="nameSel">
+              <option value="">— elegí —</option>
+              <option value="idle">idle (quieto)</option>
+              <option value="jab">jab</option><option value="cross">cross</option>
+              <option value="upper1">upper1</option><option value="upper2">upper2</option>
+              <option value="kick1">kick1</option><option value="kick2">kick2</option><option value="kickfin">kickfin</option>
+              <option value="festejo">festejo</option><option value="rodillazo">rodillazo</option>
+              <option value="otro">otro…</option>
+            </select>
+          </label>
+          <input type="text" id="nameTxt" class="hide" placeholder="nombre" aria-label="Otro nombre" size="10">
+          <button id="clear">Borrar</button>
+        </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Animaciones</h2>
+        <div class="list" id="list"></div>
+      </div>
+
+      <div class="panel">
+        <h2>Mis elecciones</h2>
+        <p id="pickEmpty">Todavía no marcaste ninguna toma.</p>
+        <pre id="picks" class="hide"></pre>
+        <div class="bar"><button id="copy" class="hide">Copiar para pasárselo a Claude</button><span class="sub" id="copied"></span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const cv = $('c'), ctx = cv.getContext('2d');
+  const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+                  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+
+  let M = null, anims = [], cur = 0, frame = 0, acc = 0, playing = true, last = 0;
+  let flip = false, onion = false, showShadow = false, allMode = false, allLoops = 0, cmpIdx = -1, cmpFrame = 0, cmpAcc = 0;
+  const picks = store.get('duko-picks', {});
+  const imgs = new Map();
+  const img = (a) => {
+    if (!imgs.has(a.sheet)) { const im = new Image(); im.src = 'datos/' + a.sheet; imgs.set(a.sheet, im); }
+    return imgs.get(a.sheet);
+  };
+
+  // ---- fondo ----
+  function background(w, h, floorY) {
+    const bg = $('bgSel').value;
+    if (bg === 'calle') {
+      const g = ctx.createLinearGradient(0, 0, 0, floorY);
+      g.addColorStop(0, '#0b0a1a'); g.addColorStop(1, '#2a2350');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, floorY);
+      // pared con carteles
+      ctx.fillStyle = '#34304f'; ctx.fillRect(0, floorY - h * 0.17, w, h * 0.17);
+      const sign = ['#3fae5a', '#c9a25a', '#e0508f'];
+      for (let i = 0, x = w * 0.04; x < w; i++, x += w * 0.2) {
+        ctx.strokeStyle = sign[i % 3]; ctx.lineWidth = Math.max(2, h * 0.006);
+        const sw = w * 0.1, sh = h * 0.035;
+        ctx.beginPath(); ctx.roundRect(x, floorY - h * 0.12, sw, sh, sh / 2); ctx.stroke();
+      }
+      const f = ctx.createLinearGradient(0, floorY, 0, h);
+      f.addColorStop(0, '#5a5578'); f.addColorStop(1, '#403b5c');
+      ctx.fillStyle = f; ctx.fillRect(0, floorY, w, h - floorY);
+    } else if (bg === 'cuad') {
+      const s = Math.round(h / 24);
+      for (let y = 0; y < h; y += s) for (let x = 0; x < w; x += s) {
+        ctx.fillStyle = ((x / s + y / s) & 1) ? '#cfcfd6' : '#9d9daa'; ctx.fillRect(x, y, s, s);
+      }
+    } else {
+      ctx.fillStyle = { gris: '#808088', verde: '#1fbf3a', blanco: '#ffffff' }[bg]; ctx.fillRect(0, 0, w, h);
+    }
+  }
+
+  function drawAnim(a, f, x, floorY, scale, alpha = 1) {
+    const im = img(a); if (!im.complete || !im.naturalWidth) return;
+    if (a.seq) f = a.seq[f] ?? a.seq[0];   // acciones: solo algunos cuadros de la hoja del video
+    const sx = (f % a.cols) * a.tw, sy = Math.floor(f / a.cols) * a.th;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, floorY);
+    if (flip) ctx.scale(-1, 1);
+    ctx.drawImage(im, sx, sy, a.tw, a.th, -a.px * scale, -a.py * scale, a.tw * scale, a.th * scale);
+    ctx.restore();
+  }
+
+  function render() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const floorY = h * 0.86;
+    background(w, h, floorY);
+    const a = anims[cur]; if (!a) return;
+    // Duki del juego (~405 px) ocupa el 62% del alto con zoom 1x
+    const scale = (h * 0.62) / (405 * M.escala) * +$('zoom').value;
+    const two = cmpIdx >= 0;
+    const xA = two ? w * 0.34 : w / 2, xB = w * 0.7;
+    const shadow = (x) => { ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.beginPath(); ctx.ellipse(x, floorY, 110 * M.escala * scale, 17 * M.escala * scale, 0, 0, 7); ctx.fill(); };
+    if (showShadow) { shadow(xA); if (two) shadow(xB); }
+    if (onion) { const p = pick(a); drawAnim(a, p ? p.desde : 0, xA, floorY, scale, 0.35); }
+    drawAnim(a, frame, xA, floorY, scale);
+    if (two) drawAnim(anims[cmpIdx], cmpFrame, xB, floorY, scale);
+    // línea del piso
+    ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, floorY + .5); ctx.lineTo(w, floorY + .5); ctx.stroke();
+  }
+
+  // ---- reproducción ----
+  const fpsOf = (a) => +$('fps').value || a.fps;
+  const bounds = (a) => { const p = pick(a); return p ? [p.desde, p.hasta] : [0, a.count - 1]; };
+  function tick(t) {
+    const dt = Math.min(0.1, (t - last) / 1000 || 0); last = t;
+    const a = anims[cur];
+    if (a && playing) {
+      const spd = +$('speed').value;
+      acc += dt * spd * fpsOf(a);
+      const [lo, hi] = bounds(a);
+      while (acc >= 1) {
+        acc -= 1; frame++;
+        if (frame > hi || frame < lo) {
+          frame = lo;
+          if (allMode && ++allLoops >= (a.loop ? 2 : 1)) { select(cur + 1, true); break; }
+        }
+      }
+      if (cmpIdx >= 0) {
+        const b = anims[cmpIdx]; cmpAcc += dt * spd * fpsOf(b);
+        const [l2, h2] = bounds(b);
+        while (cmpAcc >= 1) { cmpAcc -= 1; cmpFrame++; if (cmpFrame > h2 || cmpFrame < l2) cmpFrame = l2; }
+      }
+      ui(false);
+    }
+    render();
+    requestAnimationFrame(tick);
+  }
+
+  // ---- elecciones ----
+  const pick = (a) => (a.grupo === 'video' ? picks[a.id] : null);
+  function savePicks() { store.set('duko-picks', picks); listPicks(); buildList(); }
+  function listPicks() {
+    const rows = anims.filter((a) => picks[a.id]?.nombre && a.video).map((a) => {
+      const p = picks[a.id];
+      return `npm run recortar -- ${a.video} ${p.nombre} --desde ${p.desde} --hasta ${p.hasta}`;
+    });
+    $('picks').textContent = rows.join('\n');
+    $('picks').classList.toggle('hide', !rows.length);
+    $('copy').classList.toggle('hide', !rows.length);
+    $('pickEmpty').classList.toggle('hide', !!rows.length);
+  }
+  function setPick(changes) {
+    const a = anims[cur]; if (a.grupo !== 'video') return;
+    const p = picks[a.id] || { desde: 0, hasta: a.count - 1, nombre: '' };
+    Object.assign(p, changes);
+    p.desde = Math.max(0, Math.min(a.count - 1, p.desde | 0));
+    p.hasta = Math.max(p.desde, Math.min(a.count - 1, p.hasta | 0));
+    picks[a.id] = p; savePicks(); ui(true);
+  }
+
+  // ---- interfaz ----
+  function ui(full) {
+    const a = anims[cur]; if (!a) return;
+    $('count').textContent = `${frame} / ${a.count - 1}`;
+    $('scrub').value = frame;
+    if (!full) return;
+    $('scrub').max = a.count - 1;
+    $('badge').textContent = a.nombre;
+    const sm = document.createElement('small');
+    sm.textContent = a.grupo === 'accion'
+      ? `acción "${a.accion}" · ${a.count} cuadros · ${fpsOf(a)} fps · ${a.loop ? `loop con los cuadros ${a.desde}-${a.hasta} del video` : `del video ${a.desde}-${a.hasta}, sin repetidos`} · ${a.clave}`
+      : `${a.grupo === 'juego' ? 'en el juego' : (a.categoria || 'video nuevo')} · ${a.count} cuadros · ${fpsOf(a)} fps${a.clave ? ' · ' + a.clave : ''}`;
+    $('badge').appendChild(sm);
+    const p = pick(a), isVideo = a.grupo === 'video';
+    const isAcc = a.grupo === 'accion';
+    $('pickPanel').classList.toggle('hide', !isVideo && !isAcc);
+    for (const id of ['pickHelp', 'pickCtl']) $(id).classList.toggle('hide', !isVideo);
+    for (const id of ['accHelp', 'accCmd']) $(id).classList.toggle('hide', !isAcc);
+    if (isAcc) $('accCmd').textContent = `npm run recortar -- --accion ${a.accion}`;
+    $('pickPanel').querySelector('h2').textContent = isAcc ? 'Acción nueva' : 'Usar esta toma';
+    $('rangeBar').classList.toggle('hide', !p);
+    if (p) {
+      const n = Math.max(1, a.count - 1);
+      $('rangeBar').style.left = (p.desde / n * 100) + '%';
+      $('rangeBar').style.width = ((p.hasta - p.desde) / n * 100) + '%';
+    }
+    $('inN').value = p ? p.desde : ''; $('outN').value = p ? p.hasta : '';
+    $('inN').max = $('outN').max = a.count - 1;
+    const known = [...$('nameSel').options].some((o) => o.value === p?.nombre);
+    $('nameSel').value = !p?.nombre ? '' : known ? p.nombre : 'otro';
+    $('nameTxt').classList.toggle('hide', $('nameSel').value !== 'otro');
+    if ($('nameSel').value === 'otro') $('nameTxt').value = p?.nombre || '';
+    $('play').textContent = playing ? '❚❚' : '▶';
+    $('play').classList.toggle('on', playing);
+    $('all').classList.toggle('on', allMode);
+    $('flip').classList.toggle('on', flip);
+    $('onion').classList.toggle('on', onion);
+    $('shadowBtn').classList.toggle('on', showShadow);
+    document.querySelectorAll('.item').forEach((el) => el.classList.toggle('cur', +el.dataset.i === cur));
+    document.querySelector('.item.cur')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function select(i, keepPlaying) {
+    cur = (i + anims.length) % anims.length;
+    frame = bounds(anims[cur])[0]; acc = 0; allLoops = 0;
+    if (!keepPlaying) allMode = false;
+    img(anims[cur]); img(anims[(cur + 1) % anims.length]);
+    ui(true);
+  }
+
+  function buildList() {
+    const groups = [['juego', 'En el juego ahora'], ['accion', 'Nuevas acciones (recortadas)'], ['video', 'Videos completos (para elegir a mano)']];
+    $('list').innerHTML = '';
+    for (const [g, title] of groups) {
+      const h = document.createElement('h3'); h.textContent = title; $('list').appendChild(h);
+      let cat = null;
+      anims.forEach((a, i) => {
+        if (a.grupo !== g) return;
+        if (a.categoria && a.categoria !== cat) {
+          cat = a.categoria;
+          const h4 = document.createElement('h4'); h4.textContent = cat; $('list').appendChild(h4);
+        }
+        const b = document.createElement('button');
+        b.className = 'item'; b.dataset.i = i;
+        const p = pick(a);
+        b.innerHTML = `<span></span><small>${p?.nombre ? `<span class="pick">→ ${p.nombre}</span> · ` : ''}${a.count}</small>`;
+        b.firstChild.textContent = a.nombre;
+        b.onclick = () => { select(i); playing = true; ui(true); };
+        $('list').appendChild(b);
+      });
+    }
+    ui(true);
+  }
+
+  $('play').onclick = () => { playing = !playing; ui(true); };
+  const step = (d) => { const a = anims[cur]; playing = false; frame = (frame + d + a.count) % a.count; ui(true); };
+  $('back').onclick = () => step(-1);
+  $('fwd').onclick = () => step(1);
+  $('prevAnim').onclick = () => select(cur - 1);
+  $('nextAnim').onclick = () => select(cur + 1);
+  $('all').onclick = () => { allMode = !allMode; playing = true; allLoops = 0; ui(true); };
+  $('flip').onclick = () => { flip = !flip; ui(true); };
+  $('onion').onclick = () => { onion = !onion; ui(true); };
+  $('shadowBtn').onclick = () => { showShadow = !showShadow; ui(true); };
+  $('fps').onchange = () => ui(true);
+  $('scrub').oninput = (e) => { playing = false; frame = +e.target.value; ui(true); };
+  $('cmp').onchange = (e) => { cmpIdx = e.target.value === '' ? -1 : +e.target.value; cmpFrame = 0; cmpAcc = 0; if (cmpIdx >= 0) img(anims[cmpIdx]); };
+  $('setIn').onclick = () => { const p = pick(anims[cur]); setPick({ desde: frame, hasta: Math.max(frame, p ? p.hasta : anims[cur].count - 1) }); };
+  $('setOut').onclick = () => { const p = pick(anims[cur]); setPick({ hasta: frame, desde: Math.min(frame, p ? p.desde : 0) }); };
+  $('inN').onchange = (e) => setPick({ desde: +e.target.value });
+  $('outN').onchange = (e) => setPick({ hasta: +e.target.value });
+  $('nameSel').onchange = (e) => {
+    const v = e.target.value;
+    $('nameTxt').classList.toggle('hide', v !== 'otro');
+    if (v === 'otro') { $('nameTxt').focus(); return; }
+    setPick({ nombre: v });
+  };
+  $('nameTxt').onchange = (e) => setPick({ nombre: e.target.value.trim().replace(/[^\w-]/g, '_') });
+  $('clear').onclick = () => { delete picks[anims[cur].id]; savePicks(); ui(true); };
+  $('copy').onclick = () => {
+    const txt = 'Estas son las tomas que elegí:\n' + $('picks').textContent;
+    const ok = () => { $('copied').textContent = 'Copiado'; setTimeout(() => ($('copied').textContent = ''), 1800); };
+    try {
+      navigator.clipboard.writeText(txt).then(ok, () => selectPre());
+    } catch { selectPre(); }
+  };
+  function selectPre() { const r = document.createRange(); r.selectNodeContents($('picks')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); $('copied').textContent = 'Seleccionado: copialo con Ctrl+C'; }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.target.matches('input, select')) return;
+    if (e.key === ' ') { e.preventDefault(); $('play').click(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); select(cur - 1); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); select(cur + 1); }
+    else if (e.key === 'i' || e.key === 'I') $('setIn').click();
+    else if (e.key === 'o' || e.key === 'O') $('setOut').click();
+  });
+
+  fetch('datos/manifest.json').then((r) => r.json()).then((m) => {
+    M = m; anims = m.animaciones;
+    for (const a of anims) if (a.cuadros) { a.seq = a.cuadros; a.count = a.seq.length; }
+    const n = (g) => anims.filter((a) => a.grupo === g).length;
+    $('sub').textContent = `${n('juego')} del juego, ${n('accion')} acciones nuevas y sus ${n('video')} videos completos, a la misma escala y con los pies alineados`;
+    const pre = { juego: 'juego: ', accion: 'nueva: ', video: 'video: ' };
+    anims.forEach((a, i) => { const o = document.createElement('option'); o.value = i; o.textContent = pre[a.grupo] + a.nombre; $('cmp').appendChild(o); });
+    buildList(); listPicks();
+    const first = anims.findIndex((a) => a.grupo === 'accion');
+    select(first >= 0 ? first : 0);
+    requestAnimationFrame(tick);
+  }).catch(() => { $('sub').textContent = 'No encontré datos/manifest.json: corré node tools/visor.mjs'; });
+})();
+</script>

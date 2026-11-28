@@ -4,3 +4,16 @@ dist/
 
 # Videos fuente de animación (pesados)
 *.mov
+anim/*.mp4
+
+# Vistas previas de los recortes (se regeneran con npm run recortar -- ... --previa)
+anim/recortes/_previa/
+
+# Datos del visor de animaciones (se generan con node tools/visor.mjs)
+tools/visor/datos/
+
+# Datos del probador de acciones (se generan con node tools/probador.mjs)
+tools/probador/datos/
+
+# Cuadros recortados (se regeneran de los videos con npm run recortar -- --accion ...); el juego usa public/assets
+anim/recortes/*/

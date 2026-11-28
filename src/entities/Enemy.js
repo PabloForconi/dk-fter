@@ -117,6 +117,20 @@ export default class Enemy {
   get alive() { return this.state !== 'dead'; }
   // En el aire (saltando) o agarrándote no se le puede apuntar
   get targetable() { return this.alive && this.state !== 'jump' && this.state !== 'grab'; }
+  // Saltarín viniendo de frente por el aire (antes de pasar por arriba de Duki): se lo puede interceptar
+  get interceptable() {
+    if (!this.alive || this.state !== 'jump' || this.switched) return false;
+    const p = this.timer / ENEMY.jumpTime;
+    return p >= ENEMY.interceptFrom && p <= ENEMY.interceptTo;
+  }
+  get airborne() { return this.body.y < -10; }
+
+  // Si le pegan en el aire, cae al piso de su lado
+  land() {
+    if (!this.airborne) return;
+    this.scene.tweens.add({ targets: this.body, y: 0, angle: 0, duration: 260, ease: 'Quad.in' });
+    this.root.setDepth(9);
+  }
   dist() { return Math.abs(this.root.x - PLAYER_X); }
   // Distancia del centro al frente del cuerpo (donde tiene que llegar el puño o el pie)
   front() { return this.dist() - ENEMY.halfWidth * this.type.scale; }
@@ -396,6 +410,7 @@ export default class Enemy {
     this.state = 'hurt';
     this.timer = 0;
     this.resetPose();
+    this.land();
     this.setLean(-12);
     if (knockback > 0) this.pushBack(knockback, 120);
     return false;
@@ -418,6 +433,15 @@ export default class Enemy {
       return;
     }
     const fly = 520 + strike.knockback * 2;
+    if (this.airborne) {
+      // Interceptado en el aire: sale despedido para atrás, sube un poco y cae al piso
+      const y0 = this.body.y;
+      tw.add({ targets: this.root, x: this.root.x + this.side * fly, duration: 800, ease: 'Cubic.out' });
+      tw.add({ targets: this.body, y: y0 - 140, duration: 220, ease: 'Quad.out', onComplete: () => tw.add({ targets: this.body, y: 0, duration: 380, ease: 'Quad.in' }) });
+      tw.add({ targets: this.body, angle: -this.facing * 300, duration: 650 });
+      tw.add({ targets: this.root, alpha: 0, delay: 650, duration: 300, onComplete: () => this.destroy() });
+      return;
+    }
     const lift = strike.finisher ? (strike.type === 'punch' ? 420 : 240) : 160;  // el uppercut lo levanta más
     tw.add({ targets: this.root, x: this.root.x + this.side * fly, duration: strike.finisher ? 900 : 650, ease: 'Cubic.out' });
     tw.add({ targets: this.body, y: -lift, duration: strike.finisher ? 380 : 260, ease: 'Quad.out', yoyo: true });

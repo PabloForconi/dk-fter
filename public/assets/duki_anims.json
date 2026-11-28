@@ -4,17 +4,24 @@
   "y": 0.9836
  },
  "counts": {
-  "idle": 48,
-  "walk_start": 23,
-  "walk": 31,
-  "walk_end": 25,
+  "backfist": 22,
+  "cross": 20,
+  "festejo": 66,
+  "frontal_arriba": 44,
+  "giratoria_aire": 36,
+  "idle": 37,
   "jab": 12,
-  "cross": 13,
-  "upper1": 41,
-  "upper2": 30,
-  "kick1": 31,
-  "kick2": 36,
-  "kickfin": 49
+  "kick1": 25,
+  "kick2": 42,
+  "kickfin": 32,
+  "lateral_larga": 29,
+  "patada_alta": 21,
+  "pina_baja": 21,
+  "rodillazo": 30,
+  "uno_dos": 35,
+  "upper1": 38,
+  "volado": 41,
+  "voladora": 27
  },
  "pages": 3
 }

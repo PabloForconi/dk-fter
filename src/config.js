@@ -17,7 +17,7 @@ export const PIVOT_FALLBACK = { x: 0.3082, y: 0.9836 };
 
 // Cantidad de frames: sale de public/assets/duki.json (meta.counts). Acá solo fps y loop.
 export const ANIM_FPS = 24;
-export const ANIM_LOOP = { idle: 12, walk: 24 };   // animaciones en loop y su fps
+export const ANIM_LOOP = { idle: 24, walk: 24 };   // animaciones en loop y su fps (la guardia nueva va a 24)
 
 export const PLAYER = {
   scale: 1,
@@ -71,16 +71,43 @@ export const STRIKES = {
   kick1:   { key: 'kick1',   type: 'kick',  contactTime: 0.09, recoverSpeed: 1.6, damage: 2, knockback: 90 },
   kick2:   { key: 'kick2',   type: 'kick',  contactTime: 0.09, recoverSpeed: 1.6, damage: 2, knockback: 110 },
   upper1:  { key: 'upper1',  type: 'punch', finisher: true, speed: 1.3, damage: 99, knockback: 300 },
-  upper2:  { key: 'upper2',  type: 'punch', finisher: true, speed: 1.3, damage: 99, knockback: 300 },
   kickfin: { key: 'kickfin', type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 380, sweep: true },
+  // Animaciones nuevas (videos de Magnific): ver ACCIONES más abajo para cuándo sale cada una
+  // uno-dos con paso: jab y directo en una animación, dos impactos (contactFrame y contactFrame2, medidos al cargar)
+  uno_dos:        { key: 'uno_dos',        type: 'punch', contactTime: 0.08, recoverSpeed: 1.3, damage: 1, knockback: 30, hits: 2, knockback2: 80 },
+  pina_baja:      { key: 'pina_baja',      type: 'punch', contactTime: 0.1,  recoverSpeed: 1.5, damage: 1, knockback: 70, step: 210 },   // se tira adelante: paso largo (al de la guardia lo empujan sus bloqueos)
+  frontal_arriba: { key: 'frontal_arriba', type: 'kick',  contactTime: 0.16, recoverSpeed: 1.1, damage: 2, knockback: 100 },   // más lenta: que se vea la patada (el saltarín queda enganchado en el aire mientras)
+  volado:         { key: 'volado',         type: 'punch', finisher: true, speed: 1.3, damage: 99, knockback: 300 },
+  backfist:       { key: 'backfist',       type: 'punch', finisher: true, speed: 1.3, damage: 99, knockback: 300, step: 120 },   // gira y se mete: paso más largo (pega corto)
+  patada_alta:    { key: 'patada_alta',    type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 340 },
+  lateral_larga:  { key: 'lateral_larga',  type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 340 },
+  voladora:       { key: 'voladora',       type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 420 },
+  giratoria_aire: { key: 'giratoria_aire', type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 380, sweep: true },
+  rodillazo:      { key: 'rodillazo',      type: 'kick',  contactTime: 0.1,  recoverSpeed: 1.4, damage: 2, knockback: 120 },
 };
 export const CHAINS = {
   punch: ['jab', 'cross'],
   kick: ['kick1', 'kick2'],
 };
-export const FINISHERS = {
-  punch: ['upper1', 'upper2'],   // al azar
-  kick: ['kickfin'],
+export const FINISHERS = {      // golpe pesado (cada HEAVY.every) y remate: uno al azar entre los que llegan al enemigo
+  punch: ['upper1', 'volado', 'backfist'],
+  kick: ['kickfin', 'patada_alta', 'lateral_larga', 'voladora'],
+};
+
+// Cuándo salen las acciones especiales (animaciones nuevas)
+export const ACCIONES = {
+  longPunch: 70,          // enemigo hasta esto más lejos que punchFront: uno-dos con paso (en vez de patada)
+  guardBreak: 'pina_baja',     // el golpe que termina de romper la guardia (pega por debajo del brazo)
+  antiJump: 'frontal_arriba',  // contra el saltarín en el piso
+  // interceptar al saltarín de frente en el aire: Duki salta y lo patea (golpe común, no remate)
+  antiAir: { key: 'voladora', strike: { finisher: false, contactTime: 0.16, recoverSpeed: 1.2, damage: 2, knockback: 200 } },
+  power: 'giratoria_aire',     // el PODER
+  escape: 'rodillazo',    // al zafar del agarre
+  // festeja (jefe derrotado, oleada nueva) si no hay enemigos más cerca que clearDist: empieza 'delay' s después del
+  // golpe (o cuando termina la cámara lenta), se ve completo y se queda 'hold' s en la pose final; después el cartel
+  festejo: { clearDist: 700, delay: 0.45, hold: 0.8 },
+  // remate de piña: uppercut a los más altos que Duki (escala >= tallScale: agarrador, duro, bruto, jefe), puño giratorio al resto
+  punchByHeight: { tallScale: 1.1, tall: 'upper1', normal: 'backfist' },
 };
 
 // Barra de poder: se carga pegando y se dispara tocando izquierda y derecha a la vez
@@ -143,12 +170,15 @@ export const ENEMY = {
   jumpDist: 420,
   jumpTime: 0.7,
   jumpHeight: 420,
+  interceptFrom: 0.08,   // de frente en el aire se lo puede interceptar (patada hacia arriba) en este tramo del salto
+  interceptTo: 0.45,     // (fracción del salto; a la mitad pasa por arriba de Duki y ya no)
 };
 
 // Anti-spam: errar seguido hace trastabillar a Duki (un error suelto no se castiga)
 export const SPAM = {
-  whiffs: 2,             // golpes al aire...
-  window: 0.6,           // ...dentro de este tiempo
+  whiffs: 3,             // golpes al aire...
+  window: 0.8,           // ...dentro de este tiempo (errar de vez en cuando no se castiga; spamear sin parar sí)
+  fromKills: 10,         // antes de esta cantidad de muertes el spam no trae fans (el principio es para aprender)
   stumble: false,        // trastabillar (desactivado por ahora: alcanza con los fans)
   stumbleTime: 0.5,      // segundos sin poder pegar
 };
@@ -177,8 +207,7 @@ export const BOTTLE = {
   drop: 70,              // cuánto baja en todo el viaje (de la mano del tirador al pecho de Duki)
   spin: 11,              // rad/s de ida
   backSpin: 5,           // rad/s de vuelta
-  deflectRange: 250,     // desde esta distancia al centro se puede devolver: hay que tocar justo
-  kickFrom: 215,         // más lejos que esto se devuelve de patada; más cerca, de piña
+  deflectRange: 215,     // se devuelve de jab, solo cuando llega al alcance del puño (~0,22 s): antes es golpe al aire, después te pega
   hitDist: 80,           // a esta distancia te pega
   damage: 3,
 };
@@ -188,7 +217,7 @@ export const BYSTANDER = {
   fromKills: 5,
   chance: 0.04,          // probabilidad normal en cada aparición (como mucho uno cada 'cooldown' s)
   cooldown: 20,
-  // Sobre todo aparece cuando hacés spam: al trastabillar entra uno corriendo del lado que tocabas
+  // Sobre todo aparece cuando hacés spam (ver SPAM): entra uno corriendo del lado que tocabas
   runInSpeed: 900,
   spamStopDist: [240, 320],
   speed: 200,
@@ -200,6 +229,7 @@ export const BYSTANDER = {
   scoreLoss: 300,
   lifeLoss: true,        // pegarle a un fan saca una vida (al de la selfie no: solo te quedás sin la foto)
   killGrace: 0.3,        // s después de matar de un lado en que un toque ahí no le pega al fan (sale al aire)
+  hitSlack: 20,          // al fan le pega si está a menos que el alcance de la patada + su medio cuerpo + esto (sin paso)
 };
 
 // Fan de la selfie (da vida): a veces, si te falta vida, entra un fan que se queda lejos sacándote fotos

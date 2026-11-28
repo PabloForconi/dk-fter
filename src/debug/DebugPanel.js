@@ -1,0 +1,161 @@
+// Panel de debug (solo con ?debug en la dirección). Es HTML encima del juego, así los toques sobre el
+// panel no le llegan al juego.
+// - La partida arranca sin enemigos: no viene nadie hasta que elegís.
+// - Elegir un enemigo lo deja marcado y vienen de a uno: cuando no queda ninguno vivo, entra otro igual
+//   (por el lado elegido). Tocarlo de nuevo lo desmarca y no viene nadie más.
+// - "Todos juntos" trae uno de cada tipo a la vez (una sola vez). "Juego normal" vuelve a la aparición de siempre.
+import { ENEMY_TYPES, PLAYER } from '../config.js';
+import Enemy from '../entities/Enemy.js';
+import { Bystander } from '../entities/Props.js';
+
+const TIPOS = [
+  ['normal', 'Normal'], ['runner', 'Corredor'], ['feint', 'Amagador'], ['guard', 'Guardia'],
+  ['thrower', 'Tirador'], ['jumper', 'Saltarín'], ['grabber', 'Agarrador'], ['tough', 'Duro'], ['brute', 'Bruto'],
+];
+const EXTRA = [['pinza', 'Agarradores en pinza', 'grabber'], ['boss', 'Jefe', 'boss']];
+const NEXT_DELAY = 0.8;   // s entre que muere el último y entra el siguiente
+const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+
+export default function debugPanel(game) {
+  const scene = () => game.scene.getScene('game');
+  let lado = 0;            // -1 izquierda, 0 al azar, 1 derecha
+  let elegido = null;      // tipo que viene de a uno (o 'pinza' / 'boss')
+  let normal = false;      // aparición normal del juego
+  let god = false;         // vidas infinitas
+  let wait = 0;
+
+  const css = document.createElement('style');
+  css.textContent = `
+    #dbg-btn { position: fixed; z-index: 20; left: max(8px, env(safe-area-inset-left, 0px)); top: 50%; transform: translateY(-50%);
+      font: 700 12px system-ui, sans-serif; color: #ffd166; background: rgba(11,13,20,.85); border: 1px solid #ffd166; border-radius: 8px; padding: 8px 6px; cursor: pointer; writing-mode: vertical-rl; }
+    #dbg { position: fixed; z-index: 21; left: max(8px, env(safe-area-inset-left, 0px)); top: max(8px, env(safe-area-inset-top, 0px)); bottom: max(8px, env(safe-area-inset-bottom, 0px));
+      width: min(300px, 70vw); overflow: auto; background: rgba(11,13,20,.94); color: #eee; border: 1px solid #3a3657; border-radius: 10px;
+      font: 13px system-ui, sans-serif; padding: 10px; display: flex; flex-direction: column; gap: 10px; touch-action: pan-y; }
+    #dbg[hidden], #dbg-btn[hidden] { display: none; }
+    #dbg h3 { margin: 0; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #a49fc2; }
+    #dbg .row { display: flex; flex-wrap: wrap; gap: 6px; }
+    #dbg button { font: 600 13px system-ui, sans-serif; color: #eee; background: #1c1a2b; border: 1px solid #3a3657; border-radius: 7px; padding: 7px 9px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    #dbg button:active { transform: scale(.96); }
+    #dbg button.on { background: #ffd166; color: #11121a; border-color: #ffd166; }
+    #dbg .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
+    #dbg .top { display: flex; justify-content: space-between; align-items: center; }
+    #dbg .status { color: #a49fc2; font-size: 12px; min-height: 2.6em; }
+    #dbg .status b { color: #ffd166; }
+    #dbg .big { width: 100%; justify-content: center; }
+  `;
+  document.head.appendChild(css);
+
+  const btn = document.createElement('button');
+  btn.id = 'dbg-btn'; btn.textContent = 'DEBUG';
+  const panel = document.createElement('div');
+  panel.id = 'dbg'; panel.hidden = true;
+  const typeBtn = ([key, nombre, color = key]) => `<button data-tipo="${key}"><span class="dot" style="background:${hex(ENEMY_TYPES[color].color)}"></span>${nombre}</button>`;
+  panel.innerHTML = `
+    <div class="top"><b>Debug</b><button data-a="cerrar">Cerrar</button></div>
+    <div class="status" id="dbg-status"></div>
+    <h3>Lado</h3>
+    <div class="row"><button data-lado="-1">← Izquierda</button><button data-lado="0" class="on">Al azar</button><button data-lado="1">Derecha →</button></div>
+    <h3>Viene de a uno</h3>
+    <div class="row">${TIPOS.map(typeBtn).join('')}${EXTRA.map(typeBtn).join('')}</div>
+    <h3>Todos juntos</h3>
+    <button data-a="todos" class="big">Uno de cada (sin el jefe)</button>
+    <h3>Partida</h3>
+    <div class="row">
+      <button data-a="normal">Juego normal</button>
+      <button data-a="god">Vidas infinitas</button>
+      <button data-a="limpiar">Sacar a todos</button>
+      <button data-a="poder">Poder lleno</button>
+      <button data-a="fan">Fan</button>
+      <button data-a="selfie">Fan de la selfie</button>
+    </div>`;
+  document.body.append(btn, panel);
+  const $ = (sel) => panel.querySelector(sel);
+
+  // que los toques sobre el panel no lleguen al juego
+  for (const el of [btn, panel]) for (const ev of ['pointerdown', 'pointerup', 'touchstart']) el.addEventListener(ev, (e) => e.stopPropagation());
+
+  const side = () => (lado || (Math.random() < 0.5 ? -1 : 1));
+  const playing = () => scene()?.mode === 'playing';
+
+  // Aparece un enemigo sin el límite por lado del juego; 'offset' lo corre hacia afuera (para los que entran juntos)
+  function spawn(key, s = side(), offset = 0) {
+    const gs = scene();
+    const e = new Enemy(gs, s, key, ENEMY_TYPES[key], gs.mods());
+    e.root.x += s * offset;
+    gs.enemies.push(e);
+    return e;
+  }
+  function spawnElegido() {
+    const gs = scene();
+    if (elegido === 'boss') gs.spawnBoss();
+    else if (elegido === 'pinza') gs.pincer(spawn('grabber'));
+    else spawn(elegido);
+  }
+
+  // Reemplaza la aparición del juego: nada, el elegido de a uno, o la normal
+  function spawner(dt) {
+    const gs = scene();
+    if (normal) return Object.getPrototypeOf(gs).updateSpawner.call(gs, dt);
+    if (!elegido || gs.enemies.some((e) => e.alive)) { wait = NEXT_DELAY; return; }
+    wait -= dt;
+    if (wait <= 0) { spawnElegido(); wait = NEXT_DELAY; }
+  }
+  const hook = () => { const gs = scene(); if (gs && gs.updateSpawner !== spawner) gs.updateSpawner = spawner; };
+
+  const NOMBRES = Object.fromEntries([...TIPOS, ...EXTRA].map(([k, n]) => [k, n]));
+  function status() {
+    const gs = scene(); if (!gs) return;
+    const vivos = gs.enemies.filter((e) => e.alive).length;
+    const que = normal ? '<b>juego normal</b>' : elegido ? `viene <b>${NOMBRES[elegido]}</b> de a uno` : '<b>no viene nadie</b> (elegí un enemigo)';
+    $('#dbg-status').innerHTML = `${que}<br>${playing() ? `${vivos} vivos · ${gs.kills} muertes · ${gs.lives} vidas` : 'Tocá el juego para empezar la partida'}`;
+    panel.querySelectorAll('[data-tipo]').forEach((b) => b.classList.toggle('on', b.dataset.tipo === elegido && !normal));
+    $('[data-a="normal"]').classList.toggle('on', normal);
+    $('[data-a="god"]').classList.toggle('on', god);
+  }
+
+  btn.addEventListener('click', () => { panel.hidden = false; btn.hidden = true; status(); });
+  panel.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button'); if (!b) return;
+    const gs = scene(); hook();
+    if (b.dataset.lado != null) {
+      lado = +b.dataset.lado;
+      panel.querySelectorAll('[data-lado]').forEach((x) => x.classList.toggle('on', x === b));
+    } else if (b.dataset.tipo) {
+      // marcarlo: entra uno ya (si no hay nadie) y después de a uno; tocarlo de nuevo lo desmarca
+      elegido = elegido === b.dataset.tipo && !normal ? null : b.dataset.tipo;
+      normal = false;
+      if (elegido && playing() && !gs.enemies.some((e) => e.alive)) { spawnElegido(); wait = NEXT_DELAY; }
+    } else switch (b.dataset.a) {
+      case 'cerrar': panel.hidden = true; btn.hidden = false; break;
+      case 'todos': {
+        if (!playing()) break;
+        // uno de cada, alternando lados y escalonados para que no entren encimados
+        const n = { [-1]: 0, [1]: 0 };
+        TIPOS.forEach(([key], i) => { const s = lado || (i % 2 ? 1 : -1); spawn(key, s, n[s]++ * 150); });
+        break;
+      }
+      case 'normal': normal = !normal; if (normal) elegido = null; break;
+      case 'god': god = !god; break;
+      case 'limpiar':
+        if (!playing()) break;
+        for (const e of gs.enemies) if (e.alive) e.die({ power: true, knockback: 0, type: 'kick' });
+        for (const p of gs.props) if (p.kind === 'bottle') p.remove();
+        if (gs.grab) gs.endGrab();
+        gs.game.events.emit('boss', null);
+        break;
+      case 'poder': if (playing()) gs.addPower(1); break;
+      case 'fan': if (playing()) gs.props.push(new Bystander(gs, side(), false)); break;
+      case 'selfie': if (playing()) gs.props.push(new Bystander(gs, side(), false, true)); break;
+    }
+    status();
+  });
+
+  // Vidas infinitas
+  game.events.on('step', () => {
+    hook();
+    const gs = scene();
+    if (god && gs?.mode === 'playing' && gs.lives < PLAYER.lives) { gs.lives = PLAYER.lives; gs.emitHud(); }
+  });
+  setInterval(() => { if (!panel.hidden) status(); }, 500);
+  game.events.on('mode', () => { hook(); wait = NEXT_DELAY; status(); });
+}

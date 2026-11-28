@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { FLOOR_Y, PLAYER_X, PLAYER, PIVOT_FALLBACK, ANIM_FPS, RAGE } from '../config.js';
+import { FLOOR_Y, PLAYER_X, PLAYER, PIVOT_FALLBACK, ANIM_FPS, RAGE, ACCIONES } from '../config.js';
 
 // Duki: siempre en el centro, salvo el paso corto para alcanzar a un enemigo.
 export default class Player {
@@ -13,12 +13,23 @@ export default class Player {
       .setDepth(10);
     this.face(1);
     this.idle();
-    this.sprite.on('animationcomplete', (anim) => { if (anim.key !== 'idle') this.idle(); });
+    this.sprite.on('animationcomplete', (anim) => {
+      if (anim.key === 'idle') return;
+      // el festejo se queda un momento en la pose final (si no lo cortó un golpe)
+      if (anim.key === 'festejo') {
+        scene.time.delayedCall(ACCIONES.festejo.hold * 1000, () => {
+          if (this.sprite.anims.currentAnim?.key === 'festejo' && !this.sprite.anims.isPlaying) this.idle();
+        });
+        return;
+      }
+      this.idle();
+    });
   }
 
   // Siempre a velocidad 1: si no, Phaser le deja la velocidad del último golpe (timeScale) y el idle
   // se ve acelerado o lento según lo que hayas hecho antes
   idle() { this.sprite.play({ key: 'idle', timeScale: 1 }); }
+  celebrate() { if (this.scene.anims.exists('festejo')) this.sprite.play({ key: 'festejo', timeScale: 1 }); }
 
   face(dir) {
     this.dir = dir;

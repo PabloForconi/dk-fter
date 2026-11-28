@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { W, H, ANIM_FPS, ANIM_LOOP, STRIKES, PLAYER, COMBO, ENEMY } from '../config.js';
+import { W, H, ANIM_FPS, ANIM_LOOP, STRIKES, CHAINS, PLAYER, COMBO, ENEMY } from '../config.js';
 
 export default class BootScene extends Phaser.Scene {
   constructor() { super('boot'); }
@@ -33,7 +33,7 @@ export default class BootScene extends Phaser.Scene {
   // Así, si se re-exportan las animaciones, el impacto y el alcance se ajustan solos.
   measureStrikes(pivot) {
     let maxReach = 0;
-    for (const s of Object.values(STRIKES)) {
+    for (const [key, s] of Object.entries(STRIKES)) {
       const frames = this.anims.get(s.key).frames;
       let best = -1, bestIdx = 0, srcW = 0;
       frames.forEach((af, i) => {
@@ -43,9 +43,22 @@ export default class BootScene extends Phaser.Scene {
         if (ext > best) { best = ext; bestIdx = i; }
       });
       s.frameCount = frames.length;
+      if (s.hits === 2) {
+        // Golpe doble: el primer impacto es el primer pico de extensión (después retrocede), el segundo el máximo
+        const ext = frames.map((af) => af.frame.customData.spriteSourceSize.x + af.frame.customData.spriteSourceSize.w);
+        let first = bestIdx;
+        for (let i = 1; i < bestIdx; i++) {
+          if (ext[i] - ext[0] > 60 && ext[i] >= ext[i - 1] && ext[i] >= ext[i + 1] && ext[i] - Math.min(...ext.slice(i, bestIdx)) > 20) { first = i; break; }
+        }
+        s.contactFrame ??= first;
+        s.contactFrame2 ??= bestIdx;
+        s.reach ??= Math.round((ext[first] - pivot.x * srcW) * PLAYER.scale);
+        s.reach2 ??= Math.round((best - pivot.x * srcW) * PLAYER.scale);
+      }
       s.contactFrame ??= bestIdx;
       s.reach ??= Math.round((best - pivot.x * srcW) * PLAYER.scale);
-      if (s.type === 'kick') maxReach = Math.max(maxReach, s.reach);
+      // el alcance del jugador lo marcan las patadas comunes (las especiales no agrandan la zona de ataque)
+      if (CHAINS.kick.includes(key)) maxReach = Math.max(maxReach, s.reach);
     }
     // Alcance máximo desde el centro: patada más larga + paso + medio enemigo
     PLAYER.attackRange = maxReach - COMBO.overlap + COMBO.maxStep + COMBO.enemySlack + ENEMY.halfWidth;

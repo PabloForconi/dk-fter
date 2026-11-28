@@ -38,3 +38,6 @@ game.events.on('mode', () => { if (relayoutPending) checkLayout(); });
 
 // Acceso desde la consola para depurar
 window.__game = game;
+
+// ?debug: panel para elegir qué enemigos entran (se carga aparte, no pesa en el juego normal)
+if (new URLSearchParams(location.search).has('debug')) import('./debug/DebugPanel.js').then((m) => m.default(game));

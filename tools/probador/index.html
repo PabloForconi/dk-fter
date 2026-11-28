@@ -1,0 +1,220 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Probador Duko</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@500;700&display=swap">
+<style>
+/* Layout: el escenario ocupa toda la pantalla; arriba una barra de modos y abajo el nombre del golpe. */
+:root {
+  --bg: #12111c;
+  --panel: rgba(28, 26, 43, .86);
+  --line: #3a3657;
+  --fg: #ece9f6;
+  --muted: #a49fc2;
+  --accent: #ff3c8a;
+  --accent2: #3ce7c8;
+  --display: 'Anton', Impact, 'Arial Black', sans-serif;
+  --body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); overflow: hidden; }
+body { font-family: var(--body); user-select: none; -webkit-user-select: none; }
+canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.top { position: fixed; top: 0; left: 0; right: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 8px); padding-bottom: 8px;
+  padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px));
+  background: linear-gradient(var(--bg), transparent); }
+.top h1 { font-family: var(--display); font-weight: 400; font-size: 20px; margin: 0 6px 0 0; letter-spacing: .03em; text-transform: uppercase; }
+.top h1 span { color: var(--accent); }
+button, select { font: 700 13px var(--body); color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 7px 12px; cursor: pointer; }
+select { border-radius: 8px; max-width: 46vw; }
+button.on { background: var(--accent); border-color: var(--accent); color: #12111c; }
+button:focus-visible, select:focus-visible { outline: 2px solid var(--accent2); outline-offset: 1px; }
+.sep { width: 1px; height: 22px; background: var(--line); margin: 0 2px; }
+.hud { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; pointer-events: none; text-align: center;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); }
+.name { font-family: var(--display); font-size: clamp(18px, min(5vw, 6vh), 40px); letter-spacing: .03em; text-transform: uppercase; text-shadow: 0 3px 0 #000; min-height: 1.2em; }
+.chain { font: 700 14px var(--body); color: var(--accent2); min-height: 1.3em; font-variant-numeric: tabular-nums; }
+.help { font-size: 12px; color: var(--muted); }
+.arrow { position: fixed; top: 50%; z-index: 1; font: 700 34px var(--body); color: rgba(255,255,255,.18); pointer-events: none; transform: translateY(-50%); }
+.arrow.l { left: max(14px, env(safe-area-inset-left, 0px)); } .arrow.r { right: max(14px, env(safe-area-inset-right, 0px)); }
+@media (max-height: 460px) {
+  .top { gap: 4px; padding-top: calc(env(safe-area-inset-top, 0px) + 5px); }
+  .top h1 { font-size: 16px; }
+  button, select { padding: 5px 9px; font-size: 12px; }
+  .hud { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 4px); }
+}
+.load { position: fixed; inset: 0; display: grid; place-items: center; z-index: 3; color: var(--muted); font-weight: 700; pointer-events: none; }
+</style>
+
+<canvas id="c" aria-label="Escenario: tocá a la izquierda o a la derecha para pegar"></canvas>
+<div class="top">
+  <h1>Probador <span>Duko</span></h1>
+  <button data-modo="pinas" class="on">Piñas</button>
+  <button data-modo="patadas">Patadas</button>
+  <button data-modo="mezcla">Mezcla</button>
+  <button data-modo="saltos">Saltos</button>
+  <button data-modo="una">Una sola</button>
+  <select id="una" aria-label="Acción" hidden></select>
+  <span class="sep"></span>
+  <button id="speed" title="Velocidad">1x</button>
+  <button id="cut" class="on" title="Como en el juego: un toque nuevo corta el golpe que está saliendo">Cortar al tocar</button>
+  <button id="fest">Festejo</button>
+  <button id="full" title="Pantalla completa">⛶</button>
+</div>
+<div class="arrow l">◀</div><div class="arrow r">▶</div>
+<div class="hud">
+  <div class="name" id="name"></div>
+  <div class="chain" id="chain"></div>
+  <div class="help" id="help">Tocá a la izquierda o a la derecha (en la PC: ← →)</div>
+</div>
+<div class="load" id="load">Cargando a Duki…</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const cv = $('c'), ctx = cv.getContext('2d');
+  const FPS = 24;
+  const CHAIN_GAP = 0.5;      // segundos después de terminar un golpe en los que el toque sigue la cadena
+  const HEAVY_EVERY = 4;      // como en el juego: cada 4 golpes seguidos sale uno pesado
+
+  // Combos: los golpes comunes alternan; cada HEAVY_EVERY sale uno pesado al azar
+  const MODOS = {
+    pinas:   { alterna: ['jab', 'directo'], pesados: ['uppercut', 'volado', 'backfist', 'pina_baja'] },
+    patadas: { alterna: ['lateral_corta', 'frontal_empuje'], pesados: ['giratoria_espalda', 'patada_alta', 'lateral_larga', 'frontal_arriba'] },
+    mezcla:  { ciclo: ['jab', 'directo', 'pina_baja', 'frontal_empuje', 'uno_dos', 'giratoria_espalda'] },
+    saltos:  { ciclo: ['voladora', 'giratoria_aire', 'rodillazo'] },
+    una:     {},
+  };
+
+  let M = null, A = {}, modo = 'pinas', speed = 1, cutOnTap = true;
+  let cur = null, frame = 0, acc = 0, side = 1, chain = 0, lastEnd = -99, queued = null, last = 0, now = 0;
+  const imgs = {};
+
+  const load = (a) => new Promise((res) => {
+    if (imgs[a.accion]) return res();
+    const im = new Image(); im.onload = res; im.onerror = res; im.src = 'datos/' + a.sheet; imgs[a.accion] = im;
+  });
+
+  function pick(n) {
+    const m = MODOS[modo];
+    if (modo === 'una') return $('una').value;
+    if (m.ciclo) return m.ciclo[(n - 1) % m.ciclo.length];
+    if (n % HEAVY_EVERY === 0) return m.pesados[Math.floor(Math.random() * m.pesados.length)];
+    return m.alterna[(n - 1) % m.alterna.length];
+  }
+
+  function start(key, s) {
+    const a = A[key]; if (!a) return;
+    if (!imgs[key]?.naturalWidth) { load(a); return; }   // todavía no cargó: no deja a Duki en blanco
+    if (s) side = s;
+    cur = a; frame = 0; acc = 0;
+    $('name').textContent = a.nombre;
+    $('chain').textContent = chain > 1 ? `x${chain}` : '';
+  }
+
+  function tap(s) {
+    if (!M) return;
+    $('help').hidden = true;
+    const busy = cur && !cur.loop;
+    if (busy && !cutOnTap) { queued = s; return; }
+    chain = (busy || now - lastEnd < CHAIN_GAP) ? chain + 1 : 1;
+    start(pick(chain), s);
+  }
+
+  function idle() {
+    cur = A.guardia; frame = 0; acc = 0; lastEnd = now;
+    $('name').textContent = '';
+  }
+
+  function background(w, h, floorY) {
+    const g = ctx.createLinearGradient(0, 0, 0, floorY);
+    g.addColorStop(0, '#0b0a1a'); g.addColorStop(1, '#2a2350');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, floorY);
+    // edificios
+    ctx.fillStyle = '#1b1833';
+    for (let i = 0, x = -w * 0.05; x < w; i++) { const bw = w * (0.12 + (i * 37 % 7) / 70), bh = floorY * (0.25 + (i * 53 % 9) / 30); ctx.fillRect(x, floorY - h * 0.15 - bh, bw, bh); x += bw + w * 0.02; }
+    ctx.fillStyle = '#34304f'; ctx.fillRect(0, floorY - h * 0.15, w, h * 0.15);
+    const sign = ['#3fae5a', '#c9a25a', '#e0508f'];
+    for (let i = 0, x = w * 0.04; x < w; i++, x += w * 0.22) {
+      ctx.strokeStyle = sign[i % 3]; ctx.lineWidth = Math.max(2, h * 0.005);
+      const sw = w * 0.1, sh = h * 0.03;
+      ctx.beginPath(); ctx.roundRect(x, floorY - h * 0.105, sw, sh, sh / 2); ctx.stroke();
+    }
+    const f = ctx.createLinearGradient(0, floorY, 0, h);
+    f.addColorStop(0, '#5a5578'); f.addColorStop(1, '#403b5c');
+    ctx.fillStyle = f; ctx.fillRect(0, floorY, w, h - floorY);
+  }
+
+  function render() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const land = w > h;
+    const floorY = h * (land ? 0.8 : 0.72);
+    background(w, h, floorY);
+    if (!cur) return;
+    const im = imgs[cur.accion]; if (!im || !im.naturalWidth) return;
+    // Duki del juego mide ~405 px: que ocupe ~55% del alto, sin que las patadas se salgan de los costados
+    const k = Math.min(h * (land ? 0.5 : 0.55), w * 0.62) / (405 * M.escala);
+    const f = cur.seq[Math.min(frame, cur.seq.length - 1)];
+    const sx = (f % cur.cols) * cur.tw, sy = Math.floor(f / cur.cols) * cur.th;
+    ctx.save();
+    ctx.translate(w / 2, floorY);
+    if (side < 0) ctx.scale(-1, 1);
+    ctx.drawImage(im, sx, sy, cur.tw, cur.th, -cur.px * k, -cur.py * k, cur.tw * k, cur.th * k);
+    ctx.restore();
+  }
+
+  function tick(t) {
+    const dt = Math.min(0.1, (t - last) / 1000 || 0); last = t; now = t / 1000;
+    if (cur) {
+      acc += dt * FPS * (cur.loop ? 1 : speed);
+      while (acc >= 1) {
+        acc -= 1; frame++;
+        if (frame >= cur.seq.length) {
+          if (cur.loop) frame = 0;
+          else if (queued !== null) { const s = queued; queued = null; lastEnd = now; chain++; start(pick(chain), s); }
+          else { idle(); break; }
+        }
+      }
+    }
+    render();
+    requestAnimationFrame(tick);
+  }
+
+  // ---- entrada ----
+  cv.addEventListener('pointerdown', (e) => { e.preventDefault(); tap(e.clientX < cv.clientWidth / 2 ? -1 : 1); });
+  document.addEventListener('keydown', (e) => {
+    if (e.target.matches('select')) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); tap(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); tap(1); }
+  });
+  document.querySelectorAll('[data-modo]').forEach((b) => b.addEventListener('click', () => {
+    modo = b.dataset.modo; chain = 0;
+    document.querySelectorAll('[data-modo]').forEach((x) => x.classList.toggle('on', x === b));
+    $('una').hidden = modo !== 'una';
+  }));
+  const speeds = [1, 1.5, 2, 0.5];
+  $('speed').onclick = () => { speed = speeds[(speeds.indexOf(speed) + 1) % speeds.length]; $('speed').textContent = String(speed).replace('.', ',') + 'x'; };
+  $('cut').onclick = () => { cutOnTap = !cutOnTap; $('cut').classList.toggle('on', cutOnTap); $('cut').textContent = cutOnTap ? 'Cortar al tocar' : 'Esperar al terminar'; };
+  $('fest').onclick = () => { chain = 0; start('festejo'); };
+  $('full').onclick = () => { const d = document.documentElement; try { (document.fullscreenElement ? document.exitFullscreen() : d.requestFullscreen?.())?.catch?.(() => {}); } catch {} };
+
+  fetch('datos/manifest.json').then((r) => r.json()).then(async (m) => {
+    M = m;
+    for (const a of m.acciones) A[a.accion] = a;
+    for (const a of m.acciones) { if (a.accion === 'guardia' || a.accion === 'festejo') continue; const o = document.createElement('option'); o.value = a.accion; o.textContent = a.nombre; $('una').appendChild(o); }
+    $('una').hidden = true;
+    await load(A.guardia);
+    idle(); $('load').hidden = true;
+    requestAnimationFrame(tick);
+    // el resto se carga de a una, empezando por los combos de piñas
+    const order = ['jab', 'directo', 'uppercut', 'volado', 'backfist', 'pina_baja'];
+    for (const key of [...order, ...m.acciones.map((a) => a.accion)]) if (A[key]) await load(A[key]);
+  }).catch(() => { $('load').textContent = 'No encontré datos/manifest.json: corré node tools/probador.mjs'; });
+})();
+</script>

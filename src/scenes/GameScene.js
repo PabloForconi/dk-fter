@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import {
-  W, H, FLOOR_Y, PLAYER_X, PLAYER, COMBO, STRIKES, CHAINS, FINISHERS, ENEMY, ENEMY_TYPES, DIFFICULTY, SCORE, CAMERA, POWER, HEAVY, RAGE,
+  W, H, FLOOR_Y, PLAYER_X, PLAYER, ANIM_FPS, COMBO, STRIKES, CHAINS, FINISHERS, ACCIONES, ENEMY, ENEMY_TYPES, DIFFICULTY, SCORE, CAMERA, POWER, HEAVY, RAGE,
   SPAM, PERFECT, GRAB, BOTTLE, BYSTANDER, SELFIE, BOSS, WAVE, CHALLENGES,
 } from '../config.js';
 import { sound } from '../systems/Audio.js';
@@ -78,6 +78,7 @@ export default class GameScene extends Phaser.Scene {
     this.wave = 1;
     this.setWaveTint(null);
     this.selfieReadyAt = 0;
+    this.celebrateUntil = 0;
     this.lastKillAt = { [-1]: -99, [1]: -99 };   // última muerte de cada lado (respiro para no pegarle al fan)
     this.curStreak = 0;
     this.introduced = new Set();   // tipos especiales que ya se presentaron en esta partida
@@ -138,17 +139,17 @@ export default class GameScene extends Phaser.Scene {
     for (const e of this.enemies) if (e.alive && e.side === -side && e.state === 'block') e.counter();
 
     // Si el golpe anterior todavía no llegó al contacto, se resuelve ya
-    if (this.pending) this.resolveHit();
+    this.flushPending();
 
     this.lastInputAt = t;
     this.camSide = side;
     this.player.face(side);
 
     const rageMul = this.rage ? RAGE.speed : 1;
-    // Botella viniendo de ese lado: se devuelve (tiene prioridad, es lo que más urge); lejos de patada, cerca de piña
+    // Botella viniendo de ese lado y ya al alcance del puño: se devuelve de jab (tiene prioridad, es lo que más urge)
     const bottle = this.props.find((p) => p.kind === 'bottle' && p.side === side && p.targetable);
     if (bottle) {
-      const st = bottle.dist() > BOTTLE.kickFrom ? STRIKES.kick2 : STRIKES.cross;
+      const st = STRIKES.jab;   // la botella se devuelve siempre de jab
       this.player.strike(st, st.contactTime / rageMul);
       sound.swing(st.type);
       this.deflectBottle(bottle);
@@ -176,21 +177,41 @@ export default class GameScene extends Phaser.Scene {
     this.chainIdx = t - this.chainLast < COMBO.chainWindow ? this.chainIdx + 1 : 0;
     this.chainLast = t;
     let strike = STRIKES[CHAINS[type][this.alt[type] = (this.alt[type] + 1) % CHAINS[type].length]];
+    // Acciones especiales según la situación (ACCIONES en config.js)
+    // ¿llega? (alcance + paso + lo que se puede acercar el enemigo); algunos golpes traen un paso más largo
+    const reaches = (s) => s.reach - COMBO.overlap + (s.step ?? COMBO.maxStep) + COMBO.enemySlack >= target.front();
+    if (target.type.jumps) strike = STRIKES[ACCIONES.antiJump];
+    else if (type === 'kick' && target.front() < COMBO.punchFront + ACCIONES.longPunch) strike = STRIKES.uno_dos;
+    if (target.guarding && target.blocks + 1 >= target.guardHits && reaches(STRIKES[ACCIONES.guardBreak])) strike = STRIKES[ACCIONES.guardBreak];
 
-    const pick = () => STRIKES[Phaser.Utils.Array.GetRandom(FINISHERS[type])];
+    // Pesado o remate: uno al azar entre los que llegan (los nuevos tienen alcances distintos).
+    // De piña depende de la altura: contra los más altos el uppercut, contra los de su estatura el puño giratorio
+    // (el remate es siempre ese; el pesado elige entre ese y el volado).
+    const pick = (kill) => {
+      let keys = FINISHERS[type];
+      if (type === 'punch') {
+        const P = ACCIONES.punchByHeight, tall = target.type.scale >= P.tallScale;
+        keys = kill ? [tall ? P.tall : P.normal] : keys.filter((k) => k !== (tall ? P.normal : P.tall));
+      }
+      const all = keys.map((k) => STRIKES[k]);
+      const ok = all.filter(reaches);
+      return ok.length ? Phaser.Utils.Array.GetRandom(ok) : all.reduce((a, b) => (b.reach > a.reach ? b : a));
+    };
     const fast = (s, extra) => ({
       ...s, contactTime: HEAVY.contactTime[type], recoverSpeed: HEAVY.recoverSpeed, ...extra,
     });
     // Contra la guardia el golpe común no hace daño (los pesados y remates sí)
     const willKill = !target.guarding && target.hp - strike.damage <= 0;
-    if (willKill && this.chainIdx + 1 >= COMBO.finisherFrom) {
+    const air = target.state === 'jump';   // interceptado en el aire: siempre la patada voladora (nunca pesado ni remate)
+    if (air) strike = { ...STRIKES[ACCIONES.antiAir.key], ...ACCIONES.antiAir.strike };
+    if (!air && willKill && this.chainIdx + 1 >= COMBO.finisherFrom) {
       // Remate: en cámara lenta solo a veces; si no, el mismo golpe a velocidad normal
       const gap = t - this.lastSlowAt;
       const slow = gap >= COMBO.slowMaxGap || (gap >= COMBO.slowMinGap && Math.random() < COMBO.slowChance);
-      strike = slow ? { ...pick(), slow: true } : fast(pick());
-    } else if ((this.chainIdx + 1) % HEAVY.every === 0) {
+      strike = slow ? { ...pick(true), slow: true } : fast(pick(true));
+    } else if (!air && (this.chainIdx + 1) % HEAVY.every === 0) {
       // Golpe pesado de la cadena: uppercut o giratoria sin cámara lenta, aunque no mate
-      strike = fast(pick(), { finisher: false, heavy: true, damage: HEAVY.damage[type] });
+      strike = fast(pick(false), { finisher: false, heavy: true, damage: HEAVY.damage[type] });
     }
 
     let windup = strike.slow ? strike.contactFrame / (24 * strike.speed) : strike.contactTime;
@@ -203,7 +224,7 @@ export default class GameScene extends Phaser.Scene {
     // Que el puño o el pie calce justo en el frente del enemigo:
     // primero Duki da un paso corto, y lo que falte (o sobre) lo absorbe el enemigo.
     const gap = target.front() - (strike.reach - COMBO.overlap);
-    const step = Phaser.Math.Clamp(gap, 0, COMBO.maxStep);
+    const step = Phaser.Math.Clamp(gap, 0, strike.step ?? COMBO.maxStep);
     const rest = Phaser.Math.Clamp(gap - step, -COMBO.maxPushBack, COMBO.enemySlack);
     const moveTime = Math.min(windup, step / COMBO.stepSpeed) * 1000;
     if (step > 1) this.player.stepTo(PLAYER_X + side * step, moveTime);
@@ -281,11 +302,11 @@ export default class GameScene extends Phaser.Scene {
   tryPower() {
     if (this.mode !== 'playing' || this.power < 1 || this.finisherActive) return false;
     const t = this.now();
-    if (this.pending) this.resolveHit();
+    this.flushPending();
     if (this.grab) this.endGrab();
     this.power = 0;
     this.bump('powers');
-    const strike = { ...STRIKES.kickfin, speed: POWER.speed, slow: true };
+    const strike = { ...STRIKES[ACCIONES.power], speed: POWER.speed, slow: true };
     const windup = strike.contactFrame / (24 * strike.speed);
     const total = strike.frameCount / (24 * strike.speed);
     this.player.returnHome(0);
@@ -311,7 +332,7 @@ export default class GameScene extends Phaser.Scene {
     this.powerAt = null;
     const reach = (W / 2) / CAMERA.powerZoomOut + 80;   // todo lo que se ve con la cámara alejada
     const victims = this.enemies.filter((e) => e.alive && e.dist() <= reach);
-    const blast = { ...STRIKES.kickfin, power: true };
+    const blast = { ...STRIKES[ACCIONES.power], power: true };
     victims.forEach((v, i) => this.hitEnemy(v, blast, i));
     for (const e of this.enemies) e.locked = false;
     for (const p of this.props) if (p.kind === 'bottle') p.shatter();
@@ -336,25 +357,38 @@ export default class GameScene extends Phaser.Scene {
       if (!e.targetable || e.side !== side) continue;
       if (e.dist() <= PLAYER.attackRange && (!best || e.dist() < best.dist())) best = e;
     }
-    return best;
+    // Si no, el saltarín que viene volando de frente por ese lado
+    return best ?? this.enemies.find((e) => e.side === side && e.interceptable) ?? null;
   }
 
   // Fan al alcance de ese lado (solo si no hay ningún enemigo)
+  fanReach() {
+    return STRIKES.kick1.reach - COMBO.overlap + ENEMY.halfWidth + BYSTANDER.hitSlack;
+  }
+
   findProp(side) {
     let best = null;
     for (const p of this.props) {
       if (!p.alive || p.side !== side || p.kind === 'bottle') continue;
-      if (p.dist() <= PLAYER.attackRange && (!best || p.dist() < best.dist())) best = p;
+      // Solo si el golpe lo toca de verdad (contra el fan Duki no da el paso): la patada común más su medio cuerpo
+      if (p.dist() <= this.fanReach() && (!best || p.dist() < best.dist())) best = p;
     }
     return best;
   }
 
   // El golpe llegó al frame de contacto: daño, empujón y efectos
+  // Resuelve ya lo que esté pendiente (los golpes dobles, los dos impactos)
+  flushPending() {
+    while (this.pending) this.resolveHit();
+  }
+
   resolveHit() {
     const { target, strike, stepped, perfect } = this.pending;
     this.pending = null;
     this.player.afterContact();
-    if (stepped) this.player.returnHome(strike.slow ? 400 : 90);
+    // Golpe doble (uno-dos): después del primer impacto queda pendiente el segundo, al ritmo de la animación
+    const second = strike.hits === 2 && !strike.second && target.alive;
+    if (stepped && !second) this.player.returnHome(strike.slow ? 400 : 90);
     if (!target.alive) return;
 
     // La patada giratoria se lleva a todos los que estén pegados detrás del primero
@@ -375,13 +409,18 @@ export default class GameScene extends Phaser.Scene {
     if (big) this.cameras.main.shake(strike.slow ? 220 : 160, strike.heavy ? 0.007 : 0.01);
     else if (heavy) this.cameras.main.shake(90, 0.004);
     if (strike.finisher) this.popup(PLAYER_X, FLOOR_Y - 520, victims.length > 1 ? '¡REMATE x' + victims.length + '!' : '¡REMATE!', '#ff7aa8', 64);
+    if (second && target.alive) {
+      target.locked = true;
+      const wait = (strike.contactFrame2 - strike.contactFrame) / (ANIM_FPS * strike.recoverSpeed);
+      this.pending = { target, strike: { ...strike, second: true, knockback: strike.knockback2 ?? strike.knockback }, at: this.now() + wait, stepped, perfect: false };
+    }
     this.emitHud();
   }
 
   hitEnemy(target, strike, order) {
     target.locked = false;
     const hx = target.x - target.side * 40;
-    const hy = FLOOR_Y - (strike.type === 'kick' ? 230 : 290) * target.type.scale;
+    const hy = FLOOR_Y - (strike.type === 'kick' ? 230 : 290) * target.type.scale + Math.min(0, target.body.y);   // en el aire, más arriba
     const big = strike.finisher || strike.heavy || strike.power;
     if (target.guarding) {
       if (!big) {
@@ -436,7 +475,7 @@ export default class GameScene extends Phaser.Scene {
         sound.stumble();
       }
       // Spam: entra un fan corriendo del lado que tocabas
-      if (side) this.spawnFan(side, true);
+      if (side && this.kills >= SPAM.fromKills) this.spawnFan(side, true);
     }
   }
 
@@ -470,15 +509,22 @@ export default class GameScene extends Phaser.Scene {
       this.game.events.emit('boss', null);
       sound.boss(true);
       this.popup(PLAYER_X, FLOOR_Y - 600, '¡JEFE DERROTADO!', '#ffd166', 70);
-      this.spawnTimer = Math.max(this.spawnTimer, WAVE.rest);
+      this.spawnTimer = Math.max(this.spawnTimer, this.celebrate() + WAVE.rest);
     }
     if (this.kills % BOSS.every === 0) this.bossPending = true;
     if (this.kills % WAVE.every === 0) {
       this.wave++;
-      this.spawnTimer = Math.max(this.spawnTimer, WAVE.rest);
-      this.setWaveTint(WAVE.tints[(this.wave - 2) % WAVE.tints.length]);
-      sound.wave();
-      this.game.events.emit('wave', this.wave);
+      // Primero el festejo completo (si se puede) y recién después el cartel y el color de la oleada nueva
+      const wave = this.wave;
+      const show = () => {
+        if (this.wave !== wave || this.mode !== 'playing') return;
+        this.setWaveTint(WAVE.tints[(wave - 2) % WAVE.tints.length]);
+        sound.wave();
+        this.game.events.emit('wave', wave);
+      };
+      const fest = this.celebrate();
+      this.spawnTimer = Math.max(this.spawnTimer, fest + WAVE.rest);
+      if (fest) this.time.delayedCall(fest * 1000, show); else show();
     }
     // A veces, si falta vida, aparece el fan de la selfie (da vida)
     const t = this.now();
@@ -573,7 +619,7 @@ export default class GameScene extends Phaser.Scene {
   enemyGrabs(enemy) {
     const t = this.now();
     if (this.mode !== 'playing' || t < this.invulnUntil || this.grab) { enemy.startRecover(); return; }
-    if (this.pending) this.resolveHit();
+    this.flushPending();
     this.grab = { enemy, taps: 0, need: GRAB.taps, until: t + GRAB.time };
     enemy.startGrab();
     sound.grab();
@@ -593,15 +639,35 @@ export default class GameScene extends Phaser.Scene {
     const e = g.enemy;
     this.endGrab();
     this.invulnUntil = Math.max(this.invulnUntil, this.now() + 0.4);
-    this.player.strike(STRIKES.kick2, STRIKES.kick2.contactTime);
+    const esc = STRIKES[ACCIONES.escape];
+    this.player.strike(esc, esc.contactTime);
     sound.escape();
     this.bump('escapes');
     this.popup(PLAYER_X, FLOOR_Y - 520, '¡ZAFASTE!', '#9cff57', 52);
     if (e.alive) {
-      this.hitEnemy(e, { ...STRIKES.kick2, damage: GRAB.throwDamage }, 0);
+      this.hitEnemy(e, { ...esc, damage: GRAB.throwDamage }, 0);
       if (e.alive) e.pushBack(220, 200);
     }
     this.emitHud();
+  }
+
+  // Festejo (jefe derrotado, oleada nueva): si no hay enemigos cerca, cuando termina el golpe (o el remate en
+  // cámara lenta) Duki festeja completo y se queda en la pose final un momento. Un toque lo corta.
+  // Devuelve cuántos segundos dura todo (0 si no festeja), para que el cartel y los enemigos esperen.
+  celebrate() {
+    const F = ACCIONES.festejo, t = this.now();
+    if (this.mode !== 'playing' || this.grab || !this.anims.exists('festejo')) return 0;
+    if (this.enemies.some((e) => e.alive && e.dist() < F.clearDist)) return 0;
+    const delay = Math.max(F.delay, this.finisherActive ? this.slowUntil - t + 0.2 : 0);
+    const dur = this.anims.get('festejo').frames.length / ANIM_FPS;
+    this.time.delayedCall(delay * 1000, () => {
+      if (this.mode !== 'playing' || this.grab) return;
+      if (this.enemies.some((e) => e.alive && e.dist() < F.clearDist)) return;
+      if (this.pending) this.flushPending();
+      this.player.celebrate();
+    });
+    this.celebrateUntil = t + delay + dur + F.hold + WAVE.rest;   // ni el jefe ni las presentaciones entran antes del respiro
+    return delay + dur + F.hold;
   }
 
   endGrab() {
@@ -794,6 +860,8 @@ export default class GameScene extends Phaser.Scene {
   updateSpawner(dt) {
     const rnd = () => (Math.random() < 0.5 ? -1 : 1);
     if (this.props.some((p) => p.busy)) return;
+    // Mientras Duki festeja (y el cartel de la oleada) no entra nadie, ni el jefe ni las presentaciones
+    if (this.now() < this.celebrateUntil) return;
     // Presentación: mientras el tipo nuevo esté vivo no aparece nadie más
     if (this.presenting) {
       if (this.presenting.some((e) => e.alive)) return;
