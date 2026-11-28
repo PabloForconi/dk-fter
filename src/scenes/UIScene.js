@@ -39,10 +39,6 @@ export default class UIScene extends Phaser.Scene {
       txt(W - SIDE - 30, H - 90, '▶', 60, '#ffffff').setOrigin(0.5).setAlpha(0.18),
     ]);
 
-    // Desafíos de la partida (arriba a la izquierda, debajo de las vidas)
-    this.challengeText = txt(SIDE, 112, '', 22, '#e6e9f5', { strokeThickness: 5, lineSpacing: 6 });
-    this.challengeBanner = txt(W / 2, 300, '', 40, '#9cff57', { align: 'center', strokeThickness: 8 }).setOrigin(0.5).setDepth(9).setVisible(false);
-
     // Agarre: "¡TOCÁ RÁPIDO!" con barra
     this.grabText = txt(W / 2, 290, '¡TOCÁ RÁPIDO!', 56, '#ff7aa8', { strokeThickness: 10 }).setOrigin(0.5).setVisible(false);
     this.grabBg = this.add.rectangle(W / 2, 360, 420, 26, 0x0b0d14, 0.85).setStrokeStyle(3, 0xff7aa8).setVisible(false);
@@ -93,7 +89,7 @@ export default class UIScene extends Phaser.Scene {
     const handlers = {
       hud: this.onHud, mode: this.onMode, hurt: this.onHurt, finisher: this.onFinisher,
       powerReady: this.onPowerReady, powerBlast: this.onPowerBlast, muted: this.onMuted, rage: this.onRage,
-      challenges: this.onChallenges, challengeDone: this.onChallengeDone, grab: this.onGrab, boss: this.onBoss, wave: this.onWave,
+      grab: this.onGrab, boss: this.onBoss, wave: this.onWave,
     };
     const ev = this.game.events;
     for (const [name, fn] of Object.entries(handlers)) ev.on(name, fn, this);
@@ -154,18 +150,6 @@ export default class UIScene extends Phaser.Scene {
     this.tweens.add({ targets: f, alpha: 0, scale: 1.3, delay: 600, duration: 250, ease: 'Quad.in', onComplete: () => f.setVisible(false) });
   }
 
-  onChallenges(list) {
-    this.challengeText.setText(list.map((c) => `${c.done ? '●' : '○'} ${c.text}  ${Math.min(c.prog, c.goal)}/${c.goal}`).join('\n'));
-  }
-
-  onChallengeDone(text) {
-    const b = this.challengeBanner;
-    this.tweens.killTweensOf(b);
-    b.setText('¡DESAFÍO CUMPLIDO!\n' + text).setVisible(true).setAlpha(0).setScale(1.4);
-    this.tweens.add({ targets: b, alpha: 1, scale: 1, duration: 200, ease: 'Back.out' });
-    this.tweens.add({ targets: b, alpha: 0, delay: 1400, duration: 300, onComplete: () => b.setVisible(false) });
-  }
-
   onGrab(g) {
     const on = !!g;
     for (const o of [this.grabText, this.grabBg, this.grabFill]) o.setVisible(on);
@@ -201,7 +185,6 @@ export default class UIScene extends Phaser.Scene {
     this.mode = mode;
     const overlay = mode === 'ready' || mode === 'over';
     this.hints.setVisible(!overlay);
-    this.challengeText.setVisible(mode !== 'ready');
 
     if (mode === 'intro') {
       // Al tocar: el negro y el texto se funden mientras la cámara se aleja
@@ -237,8 +220,7 @@ export default class UIScene extends Phaser.Scene {
       this.divider.setVisible(true);
       this.sub.setText(
         'PUNTAJE ' + h.score.toLocaleString('es-AR') + (h.newBest ? '  ·  ¡NUEVO RÉCORD!' : '') +
-        '\nENEMIGOS ' + h.kills + '  ·  MEJOR COMBO ' + h.maxCombo +
-        '  ·  DESAFÍOS ' + h.challengesDone + '/' + h.challengesTotal);
+        '\nENEMIGOS ' + h.kills + '  ·  MEJOR COMBO ' + h.maxCombo);
       this.pcHint.setVisible(false);
       this.cta.setText('');
       this.time.delayedCall(800, () => { if (this.mode === 'over') this.cta.setText('TOCÁ PARA REINTENTAR'); });

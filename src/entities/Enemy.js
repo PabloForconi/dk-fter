@@ -385,7 +385,7 @@ export default class Enemy {
     if (this.hp <= 0) { this.die(strike); return true; }
     // Armadura del jefe: mientras pega, los golpes comunes le hacen daño pero no lo frenan enseguida
     const big = strike.heavy || strike.finisher || strike.power;
-    if (this.type.armor && this.state === 'attack' && !big && ++this.armorCount < BOSS.armorHits) return false;
+    if (this.type.armor && this.state === 'attack' && !big && ++this.armorCount < (this.type.armorHits ?? BOSS.armorHits)) return false;
     this.armorCount = 0;
     this.state = 'hurt';
     this.timer = 0;

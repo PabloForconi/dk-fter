@@ -163,6 +163,7 @@ export const GRAB = {
   taps: 7,
   time: 1.6,
   throwDamage: 1,
+  pincerDelay: 0.25,     // el compañero de la pinza llega este tiempo después que el agarrador
 };
 
 // Botellas del tirador: tocás su lado cuando viene y la devolvés (le pega a él)
@@ -178,7 +179,11 @@ export const BOTTLE = {
 // Fans que cruzan a sacarse una foto: no hay que pegarles (castiga tocar a ciegas)
 export const BYSTANDER = {
   fromKills: 5,
-  chance: 0.12,          // probabilidad en cada aparición
+  chance: 0.04,          // probabilidad normal en cada aparición (como mucho uno cada 'cooldown' s)
+  cooldown: 20,
+  // Sobre todo aparece cuando hacés spam: al trastabillar entra uno corriendo del lado que tocabas
+  runInSpeed: 900,
+  spamStopDist: [240, 320],
   speed: 200,
   fleeSpeed: 750,
   spawnOffset: 200,
@@ -201,6 +206,9 @@ export const HEART = {
 export const BOSS = {
   every: 50,
   hpPerBoss: 10,
+  // Entra solo (con la pantalla vacía) y pelea mano a mano hasta perder parte de la vida; recién ahí
+  // se suman enemigos de a uno, cada vez más seguido a medida que pierde vida
+  minionsBelow: 0.67,
   spawnSlow: 2,          // el intervalo de aparición se multiplica por esto
   maxPerSide: 2,
   kbMul: 0.4,            // empujón reducido
@@ -210,11 +218,14 @@ export const BOSS = {
 // Oleadas: cada 'every' muertes cartel y cambio de color del fondo (hora del día)
 export const WAVE = {
   every: 25,
+  rest: 2.5,             // segundos de respiro sin apariciones al empezar cada oleada (y al derrotar al jefe)
   tints: [[0xff7a3a, 0.2], [0xff2f6d, 0.18], [0x3affc8, 0.14], [0x3a6bff, 0.22], [0xffd166, 0.16]],
 };
 
 // Desafíos: 'perRun' al azar por partida; cada uno da 'bonus' puntos
+// Desactivados: el juego se aprende jugando, sin textos que expliquen
 export const CHALLENGES = {
+  enabled: false,
   perRun: 3,
   bonus: 1000,
   totalKey: 'dkfter.challenges',
@@ -236,16 +247,19 @@ export const CHALLENGES = {
 // hp: [mín, máx]. attackTime: lo que dura su golpe desde que arranca hasta que conecta.
 // unlockKills: a partir de cuántas muertes empiezan a aparecer.
 // feints: [mín, máx] amagues antes de pegar. guard: se cubre (ver ENEMY.guardOpen).
+// intro: tipo especial. La primera vez en la partida entra solo (se espera a que se vacíe la pantalla y no
+// aparece nadie más hasta derrotarlo): se aprende jugándolo, sin textos. Después nunca hay dos del mismo a la vez.
 export const ENEMY_TYPES = {
   normal: { hp: [2, 3], speed: 300, attackTime: 0.42, color: 0xd1495b, scale: 1.0,  score: 100, unlockKills: 0,  weight: 6 },
-  runner: { hp: [2, 2], speed: 580, attackTime: 0.32, color: 0xf6ae2d, scale: 0.92, score: 150, unlockKills: 4,  weight: 3 },
-  tough:  { hp: [5, 6], speed: 230, attackTime: 0.46, color: 0x8e6bd1, scale: 1.12, score: 300, unlockKills: 10, weight: 2 },
-  feint:  { hp: [2, 3], speed: 340, attackTime: 0.36, color: 0xe86fd0, scale: 0.96, score: 200, unlockKills: 6,  weight: 2, feints: [1, 2] },
-  guard:  { hp: [3, 4], speed: 260, attackTime: 0.44, color: 0x3fa34d, scale: 1.05, score: 250, unlockKills: 8,  weight: 2, guard: true, guardHits: [2, 3] },
-  brute:  { hp: [8, 9], speed: 200, attackTime: 0.5,  color: 0x2e86ab, scale: 1.25, score: 500, unlockKills: 22, weight: 1.5 },
-  thrower: { hp: [2, 2], speed: 300, attackTime: 0.42, color: 0xb5651d, scale: 0.98, score: 200, unlockKills: 12, weight: 1.5, bottles: [2, 3] },
-  jumper:  { hp: [2, 2], speed: 420, attackTime: 0.36, color: 0x29e7cd, scale: 0.9,  score: 200, unlockKills: 16, weight: 1.5, jumps: true },
-  grabber: { hp: [3, 4], speed: 280, attackTime: 0.5,  color: 0x7d8597, scale: 1.15, score: 300, unlockKills: 20, weight: 1.3, grab: true },
+  runner: { hp: [2, 2], speed: 580, attackTime: 0.32, color: 0xf6ae2d, scale: 0.92, score: 150, unlockKills: 5,  weight: 3 },
+  feint:  { hp: [2, 3], speed: 340, attackTime: 0.36, color: 0xe86fd0, scale: 0.96, score: 200, unlockKills: 8,  weight: 2, intro: true, feints: [1, 2] },
+  guard:  { hp: [3, 4], speed: 260, attackTime: 0.44, color: 0x3fa34d, scale: 1.05, score: 250, unlockKills: 14, weight: 2, intro: true, guard: true, guardHits: [2, 3] },
+  thrower: { hp: [2, 2], speed: 300, attackTime: 0.42, color: 0xb5651d, scale: 0.98, score: 200, unlockKills: 20, weight: 1.5, intro: true, bottles: [2, 3] },
+  jumper:  { hp: [2, 2], speed: 420, attackTime: 0.36, color: 0x29e7cd, scale: 0.9,  score: 200, unlockKills: 28, weight: 1.5, intro: true, jumps: true },
+  // El agarrador entra en pinza con otro del lado contrario, y su golpe aguanta uno común (armorHits)
+  grabber: { hp: [3, 4], speed: 280, attackTime: 0.5,  color: 0x7d8597, scale: 1.15, score: 300, unlockKills: 36, weight: 1.3, intro: true, grab: true, armor: true, armorHits: 2 },
+  tough:  { hp: [5, 6], speed: 230, attackTime: 0.46, color: 0x8e6bd1, scale: 1.12, score: 300, unlockKills: 42, weight: 2 },
+  brute:  { hp: [8, 9], speed: 200, attackTime: 0.5,  color: 0x2e86ab, scale: 1.25, score: 500, unlockKills: 55, weight: 1.5 },
   // El jefe no sale al azar (unlockKills Infinity): aparece cada BOSS.every muertes
   boss:    { hp: [40, 40], speed: 170, attackTime: 0.5, color: 0xb3001b, scale: 1.45, score: 3000, unlockKills: Infinity, weight: 0,
              guard: true, guardHits: [3, 3], guardOpen: 0.8, feints: [1, 2], armor: true, boss: true },

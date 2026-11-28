@@ -12,9 +12,13 @@ export default class Player {
       .setScale(PLAYER.scale)
       .setDepth(10);
     this.face(1);
-    this.sprite.play('idle');
-    this.sprite.on('animationcomplete', (anim) => { if (anim.key !== 'idle') this.sprite.play('idle'); });
+    this.idle();
+    this.sprite.on('animationcomplete', (anim) => { if (anim.key !== 'idle') this.idle(); });
   }
+
+  // Siempre a velocidad 1: si no, Phaser le deja la velocidad del último golpe (timeScale) y el idle
+  // se ve acelerado o lento según lo que hayas hecho antes
+  idle() { this.sprite.play({ key: 'idle', timeScale: 1 }); }
 
   face(dir) {
     this.dir = dir;
@@ -63,7 +67,7 @@ export default class Player {
 
   // Tropezón (por errar seguido): se tambalea sobre los pies, grisáceo
   stumble(seconds) {
-    this.sprite.play('idle');
+    this.idle();
     this.sprite.setTint(0x9aa0c0);
     this.stumbleTween?.stop();
     const done = () => { this.sprite.setAngle(0); this.sprite.clearTint(); };
@@ -93,6 +97,6 @@ export default class Player {
     this.sprite.setAlpha(1).setAngle(0).clearTint();
     this.sprite.x = PLAYER_X;
     this.face(1);
-    this.sprite.play('idle');
+    this.idle();
   }
 }

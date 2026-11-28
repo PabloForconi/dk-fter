@@ -22,7 +22,8 @@ class Prop {
 
 // Fan que entra a sacarse una foto con Duki y se va. Si le pegás, sale corriendo (y lo pagás).
 export class Bystander extends Prop {
-  constructor(scene, side) {
+  // running: entra corriendo (el que aparece cuando hacés spam)
+  constructor(scene, side, running = false) {
     super();
     this.kind = 'bystander';
     this.scene = scene;
@@ -30,7 +31,9 @@ export class Bystander extends Prop {
     this.state = 'in';
     this.timer = 0;
     this.t = 0;
-    this.stopAt = R.Between(BYSTANDER.stopDist[0], BYSTANDER.stopDist[1]);
+    this.inSpeed = running ? BYSTANDER.runInSpeed : BYSTANDER.speed;
+    const stop = running ? BYSTANDER.spamStopDist : BYSTANDER.stopDist;
+    this.stopAt = R.Between(stop[0], stop[1]);
     this.poseTime = R.FloatBetween(BYSTANDER.poseTime[0], BYSTANDER.poseTime[1]);
     const x = side < 0 ? -BYSTANDER.spawnOffset : W + BYSTANDER.spawnOffset;
     this.root = scene.add.container(x, FLOOR_Y).setDepth(8.5);
@@ -61,8 +64,8 @@ export class Bystander extends Prop {
     const d = this.dist();
     if (this.state === 'in') {
       if (d > this.stopAt) {
-        this.root.x -= this.side * Math.min(BYSTANDER.speed * dt, d - this.stopAt);
-        this.body.y = -Math.abs(Math.sin(this.t * 7)) * 8;
+        this.root.x -= this.side * Math.min(this.inSpeed * dt, d - this.stopAt);
+        this.body.y = -Math.abs(Math.sin(this.t * (this.inSpeed > BYSTANDER.speed ? 16 : 7))) * 8;
       } else { this.state = 'pose'; this.timer = 0; this.body.y = 0; }
     } else if (this.state === 'pose') {
       // Saca fotos con flash
@@ -145,10 +148,18 @@ export class Bottle extends Prop {
     this.root = scene.add.container(from.x - from.side * 60, this.baseY).setDepth(12);
     this.startDist = this.dist();
     const g = scene.add.graphics();
-    g.fillStyle(0x8a5a2b).fillRoundedRect(-9, -20, 18, 40, 5);
-    g.fillStyle(0x6b4220).fillRect(-5, -32, 10, 14);
-    g.fillStyle(0xffffff, 0.45).fillRect(-5, -14, 4, 24);
+    g.fillStyle(0x2fa84f, 0.35).fillCircle(0, 0, 40);                 // brillo alrededor
+    g.fillStyle(0x2fa84f).fillRoundedRect(-14, -30, 28, 60, 8);       // vidrio verde
+    g.fillStyle(0x1d7a37).fillRect(-7, -48, 14, 20);                  // pico
+    g.fillStyle(0xd9f7e0, 0.7).fillRect(-8, -22, 6, 38);              // reflejo
+    g.lineStyle(3, 0x0b3d1c, 0.9).strokeRoundedRect(-14, -30, 28, 60, 8);
     this.root.add(g);
+    this.shadow = scene.add.ellipse(this.root.x, FLOOR_Y, 70, 16, 0x000000, 0.4).setDepth(8.6);
+  }
+
+  remove() {
+    this.shadow?.destroy();
+    super.remove();
   }
 
   get targetable() { return this.state === 'fly' && this.dist() <= BOTTLE.deflectRange; }
@@ -156,6 +167,7 @@ export class Bottle extends Prop {
   update(dt) {
     if (this.gone) return;
     this.root.rotation += 14 * dt * this.side;
+    this.shadow.x = this.root.x;
     if (this.state === 'fly') {
       this.root.x -= this.side * BOTTLE.speed * dt;
       const p = Phaser.Math.Clamp(1 - this.dist() / this.startDist, 0, 1);
@@ -178,7 +190,7 @@ export class Bottle extends Prop {
     const { x, y } = this.root;
     for (let i = 0; i < 8; i++) {
       const a = Math.random() * Math.PI * 2, d = R.Between(40, 120);
-      const s = this.scene.add.rectangle(x, y, R.Between(6, 14), 4, 0xd9b48a).setDepth(12).setRotation(a);
+      const s = this.scene.add.rectangle(x, y, R.Between(8, 18), 5, 0x5fd67e).setDepth(12).setRotation(a);
       this.scene.tweens.add({
         targets: s, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d + 40, alpha: 0, duration: 300, onComplete: () => s.destroy(),
       });

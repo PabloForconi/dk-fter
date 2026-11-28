@@ -79,6 +79,9 @@ export default class GameScene extends Phaser.Scene {
     this.setWaveTint(null);
     this.heartReadyAt = 0;
     this.curStreak = 0;
+    this.introduced = new Set();   // tipos especiales que ya se presentaron en esta partida
+    this.presenting = null;        // el que está entrando solo
+    this.fanReadyAt = 0;
     this.initChallenges();
     this.lives = PLAYER.lives;
     this.score = 0;
@@ -159,7 +162,7 @@ export default class GameScene extends Phaser.Scene {
       sound.swing(s.type);
       if (prop?.kind === 'heart') this.collectHeart(prop);
       else if (prop?.kind === 'bystander') this.hitBystander(prop);
-      else this.whiff(t);
+      else this.whiff(t, side);
       this.emitHud();
       return;
     }
@@ -407,7 +410,7 @@ export default class GameScene extends Phaser.Scene {
   }
 
   // Golpe al aire: corta el combo. Uno suelto no se castiga; errar seguido (spam) hace trastabillar.
-  whiff(t = this.now()) {
+  whiff(t = this.now(), side = 0) {
     this.chainLast = -99;
     this.combo = 0;
     this.whiffTimes = this.whiffTimes.filter((w) => t - w < SPAM.window);
@@ -417,8 +420,15 @@ export default class GameScene extends Phaser.Scene {
       this.stumbleUntil = t + SPAM.stumbleTime;
       this.player.stumble(SPAM.stumbleTime);
       sound.stumble();
-      this.popup(PLAYER_X, FLOOR_Y - 500, '¡TROPEZÓN!', '#aab0c8', 44);
+      // Spam: entra un fan corriendo del lado que tocabas
+      if (side) this.spawnFan(side, true);
     }
+  }
+
+  spawnFan(side, running) {
+    if (this.props.some((p) => p.kind === 'bystander')) return;
+    this.fanReadyAt = this.now() + BYSTANDER.cooldown;
+    this.props.push(new Bystander(this, side, running));
   }
 
   // --- Cosas nuevas: perfecto, botellas, fans, corazones, agarre, jefe, oleadas, desafíos ---
@@ -444,10 +454,12 @@ export default class GameScene extends Phaser.Scene {
       this.game.events.emit('boss', null);
       sound.boss(true);
       this.popup(PLAYER_X, FLOOR_Y - 600, '¡JEFE DERROTADO!', '#ffd166', 70);
+      this.spawnTimer = Math.max(this.spawnTimer, WAVE.rest);
     }
     if (this.kills % BOSS.every === 0) this.bossPending = true;
     if (this.kills % WAVE.every === 0) {
       this.wave++;
+      this.spawnTimer = Math.max(this.spawnTimer, WAVE.rest);
       this.setWaveTint(WAVE.tints[(this.wave - 2) % WAVE.tints.length]);
       sound.wave();
       this.game.events.emit('wave', this.wave);
@@ -570,7 +582,7 @@ export default class GameScene extends Phaser.Scene {
   // Desafíos de la partida
   initChallenges() {
     this.stats = {};
-    this.challenges = Phaser.Utils.Array.Shuffle([...CHALLENGES.list]).slice(0, CHALLENGES.perRun)
+    this.challenges = !CHALLENGES.enabled ? [] : Phaser.Utils.Array.Shuffle([...CHALLENGES.list]).slice(0, CHALLENGES.perRun)
       .map((c) => ({ ...c, prog: 0, done: false }));
     this.challengesDone = 0;
     this.game.events.emit('challenges', this.challenges);
@@ -699,8 +711,11 @@ export default class GameScene extends Phaser.Scene {
     return Math.max(DIFFICULTY.spawnIntervalMin, DIFFICULTY.spawnIntervalStart * Math.pow(DIFFICULTY.spawnDecay, this.kills));
   }
 
+  // Al azar entre los desbloqueados; los especiales solo si ya se presentaron y no hay otro igual vivo
   pickType() {
-    const pool = Object.entries(ENEMY_TYPES).filter(([, t]) => this.kills >= t.unlockKills);
+    const alive = new Set(this.enemies.filter((e) => e.alive).map((e) => e.typeKey));
+    const pool = Object.entries(ENEMY_TYPES).filter(([key, t]) => this.kills >= t.unlockKills
+      && (!t.intro || (this.introduced.has(key) && !alive.has(key))));
     const total = pool.reduce((s, [, t]) => s + t.weight, 0);
     let r = Math.random() * total;
     for (const [key, t] of pool) { r -= t.weight; if (r <= 0) return key; }
@@ -714,11 +729,22 @@ export default class GameScene extends Phaser.Scene {
     if (count >= (this.boss() ? BOSS.maxPerSide : DIFFICULTY.maxAlivePerSide)) return false;
     const e = new Enemy(this, side, key, ENEMY_TYPES[key], this.mods());
     this.enemies.push(e);
+    if (e.type.grab) this.pincer(e);
     return e;
+  }
+
+  // Agarrador en pinza: entra otro del lado contrario, ubicado para que lleguen casi a la vez.
+  // El otro llega un poco después: si pegara primero, Duki quedaría invulnerable y el agarre fallaría.
+  pincer(g) {
+    const c = this.spawn(-g.side, 'normal');
+    if (!c) return;
+    const travel = (g.dist() - ENEMY.contactDist) * c.speed / g.speed + c.speed * GRAB.pincerDelay;
+    c.root.x = PLAYER_X + c.side * (ENEMY.contactDist + travel);
   }
 
   spawnBoss() {
     this.bossPending = false;
+    this.bossMinions = false;
     const e = this.spawn(Math.random() < 0.5 ? -1 : 1, 'boss') || this.spawn(1, 'boss') || this.spawn(-1, 'boss');
     if (!e) { this.bossPending = true; return; }
     e.maxHp = e.hp = ENEMY_TYPES.boss.hp[0] + this.bossCount * BOSS.hpPerBoss;
@@ -727,19 +753,47 @@ export default class GameScene extends Phaser.Scene {
     this.game.events.emit('boss', { hp: e.hp, max: e.maxHp, intro: true });
   }
 
+  screenClear() {
+    return !this.enemies.some((e) => e.alive) && !this.props.some((p) => p.kind === 'bottle');
+  }
+
   updateSpawner(dt) {
+    const rnd = () => (Math.random() < 0.5 ? -1 : 1);
+    // Presentación: mientras el tipo nuevo esté vivo no aparece nadie más
+    if (this.presenting) {
+      if (this.presenting.alive) return;
+      this.presenting = null;
+      this.spawnTimer = Math.min(this.spawnTimer, 1);
+    }
+    // Jefe: espera la pantalla vacía, entra solo y recién después se suman enemigos
+    const boss = this.boss();
+    if (this.bossPending && !boss) { if (this.screenClear()) this.spawnBoss(); return; }
+    if (boss) {
+      const ratio = boss.hp / boss.maxHp;
+      if (ratio > BOSS.minionsBelow) return;
+      if (!this.bossMinions) { this.bossMinions = true; this.spawnTimer = 0.6; }
+      this.spawnTimer -= dt;
+      if (this.spawnTimer > 0) return;
+      this.spawn(rnd());
+      this.spawnTimer = this.spawnInterval() * BOSS.spawnSlow * (0.4 + ratio);
+      return;
+    }
+    // Tipo especial nuevo: espera la pantalla vacía y entra solo
+    const fresh = Object.entries(ENEMY_TYPES).find(([k, t]) => t.intro && !this.introduced.has(k) && this.kills >= t.unlockKills);
+    if (fresh) {
+      if (!this.screenClear()) return;
+      this.introduced.add(fresh[0]);
+      this.presenting = this.spawn(rnd(), fresh[0]);
+      return;
+    }
     this.spawnTimer -= dt;
     if (this.spawnTimer > 0) return;
-    const boss = this.boss();
-    if (this.bossPending && !boss) this.spawnBoss();
-    const side = Math.random() < 0.5 ? -1 : 1;
+    const side = rnd();
     if (!this.spawn(side)) this.spawn(-side);
-    if (!boss && this.kills >= DIFFICULTY.doubleSpawnFromKills && Math.random() < DIFFICULTY.doubleSpawnChance) this.spawn(-side);
-    // Fans que cruzan a sacarse una foto
-    if (this.kills >= BYSTANDER.fromKills && Math.random() < BYSTANDER.chance && !this.props.some((p) => p.kind === 'bystander')) {
-      this.props.push(new Bystander(this, Math.random() < 0.5 ? -1 : 1));
-    }
-    this.spawnTimer = this.spawnInterval() * Phaser.Math.FloatBetween(0.8, 1.2) * (boss ? BOSS.spawnSlow : 1);
+    if (this.kills >= DIFFICULTY.doubleSpawnFromKills && Math.random() < DIFFICULTY.doubleSpawnChance) this.spawn(-side);
+    // De vez en cuando, un fan que cruza a sacarse una foto
+    if (this.kills >= BYSTANDER.fromKills && this.now() >= this.fanReadyAt && Math.random() < BYSTANDER.chance) this.spawnFan(rnd(), false);
+    this.spawnTimer = this.spawnInterval() * Phaser.Math.FloatBetween(0.8, 1.2);
   }
 
   // --- Loop ---
