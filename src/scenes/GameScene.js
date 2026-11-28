@@ -1,13 +1,13 @@
 import Phaser from 'phaser';
 import {
   W, H, FLOOR_Y, PLAYER_X, PLAYER, COMBO, STRIKES, CHAINS, FINISHERS, ENEMY, ENEMY_TYPES, DIFFICULTY, SCORE, CAMERA, POWER, HEAVY, RAGE,
-  SPAM, PERFECT, GRAB, BOTTLE, BYSTANDER, HEART, BOSS, WAVE, CHALLENGES,
+  SPAM, PERFECT, GRAB, BOTTLE, BYSTANDER, SELFIE, BOSS, WAVE, CHALLENGES,
 } from '../config.js';
 import { sound } from '../systems/Audio.js';
 import { createBackground } from '../systems/Background.js';
 import Player from '../entities/Player.js';
 import Enemy from '../entities/Enemy.js';
-import { Bystander, Heart, Bottle } from '../entities/Props.js';
+import { Bystander, Bottle } from '../entities/Props.js';
 
 // Modos: 'ready' (pantalla de inicio) · 'intro' (la cámara se aleja) · 'playing' · 'over'
 export default class GameScene extends Phaser.Scene {
@@ -77,10 +77,11 @@ export default class GameScene extends Phaser.Scene {
     this.game.events.emit('boss', null);
     this.wave = 1;
     this.setWaveTint(null);
-    this.heartReadyAt = 0;
+    this.selfieReadyAt = 0;
+    this.lastKillAt = { [-1]: -99, [1]: -99 };   // última muerte de cada lado (respiro para no pegarle al fan)
     this.curStreak = 0;
     this.introduced = new Set();   // tipos especiales que ya se presentaron en esta partida
-    this.presenting = null;        // el que está entrando solo
+    this.presenting = null;        // los que están entrando solos (lista)
     this.fanReadyAt = 0;
     this.initChallenges();
     this.lives = PLAYER.lives;
@@ -144,24 +145,25 @@ export default class GameScene extends Phaser.Scene {
     this.player.face(side);
 
     const rageMul = this.rage ? RAGE.speed : 1;
-    // Botella viniendo de ese lado: se devuelve (tiene prioridad, es lo que más urge)
+    // Botella viniendo de ese lado: se devuelve (tiene prioridad, es lo que más urge); lejos de patada, cerca de piña
     const bottle = this.props.find((p) => p.kind === 'bottle' && p.side === side && p.targetable);
     if (bottle) {
-      this.player.strike(STRIKES.cross, STRIKES.cross.contactTime / rageMul);
-      sound.swing('punch');
+      const st = bottle.dist() > BOTTLE.kickFrom ? STRIKES.kick2 : STRIKES.cross;
+      this.player.strike(st, st.contactTime / rageMul);
+      sound.swing(st.type);
       this.deflectBottle(bottle);
       return;
     }
 
     const target = this.findTarget(side);
     if (!target) {
-      // Sin enemigo al alcance: si hay un corazón lo agarra; si hay un fan, le pega (mal)
-      const prop = this.findProp(side);
+      // Sin enemigo al alcance: si hay un fan, le pega (mal). Justo después de matar de ese lado no: sale al aire
+      let prop = this.findProp(side);
+      if (prop && t - this.lastKillAt[side] < BYSTANDER.killGrace) prop = null;
       const s = prop && prop.dist() > COMBO.punchFront ? STRIKES.kick1 : STRIKES.jab;
       this.player.strike(s, s.contactTime / rageMul);
       sound.swing(s.type);
-      if (prop?.kind === 'heart') this.collectHeart(prop);
-      else if (prop?.kind === 'bystander') this.hitBystander(prop);
+      if (prop?.kind === 'bystander') this.hitBystander(prop);
       else this.whiff(t, side);
       this.emitHud();
       return;
@@ -225,12 +227,21 @@ export default class GameScene extends Phaser.Scene {
     }
   }
 
-  // Cámara lenta: cuanto más enemigos en pantalla, más se acerca; inclinación al azar
+  // Cámara lenta: distancia al azar (nunca parecida a la anterior), un poco más cerca con más enemigos;
+  // en los planos cerrados encuadra más arriba (pecho y cara). Inclinación al azar.
   startSlowCam(side) {
     const C = CAMERA;
     const n = this.enemies.filter((e) => e.alive && e.dist() < W / 2 / this.cameras.main.zoom).length;
     const crowd = Phaser.Math.Clamp((n - 1) / (C.slowZoomCrowd - 1), 0, 1);
-    this.slowZoom = Phaser.Math.Linear(C.slowZoomMin, C.slowZoomMax, crowd) + Phaser.Math.FloatBetween(-1, 1) * C.slowZoomRandom;
+    let z = 0;
+    for (let i = 0; i < 6; i++) {
+      z = Phaser.Math.FloatBetween(C.slowZoomMin, C.slowZoomMax);
+      if (this.lastSlowZoom === undefined || Math.abs(z - this.lastSlowZoom) >= C.slowZoomMinDiff) break;
+    }
+    this.lastSlowZoom = z;
+    this.slowZoom = z + crowd * C.slowZoomCrowdBonus;
+    const close = Phaser.Math.Clamp((this.slowZoom - C.slowFullBody) / (C.slowZoomMax + C.slowZoomCrowdBonus - C.slowFullBody), 0, 1);
+    this.slowFocus = Phaser.Math.Linear(C.slowFocusY, C.slowFocusCloseY, close);
     const tilt = Phaser.Math.Linear(C.slowTiltMin, C.slowTiltMax, Math.min(1, crowd + Math.random() * 0.4));
     this.slowTilt = Phaser.Math.DegToRad(tilt) * (Math.random() < 0.5 ? -1 : 1);
     this.slowSide = side;
@@ -287,6 +298,7 @@ export default class GameScene extends Phaser.Scene {
     this.invulnUntil = Math.max(this.invulnUntil, t + total + 0.3);
     this.camSide = 0;
     this.startSlowCam(0);
+    this.slowFocus = CAMERA.slowFocusY;   // el poder tiene su propio zoom: plano entero
     // Cámara propia del poder (sin franjas de cine): se acerca, y al impacto se aleja de más y vuelve
     this.powerCam = { start: t, contactAt: t + windup, from: this.baseZoom };
     this.game.events.emit('power');
@@ -327,7 +339,7 @@ export default class GameScene extends Phaser.Scene {
     return best;
   }
 
-  // Fan o corazón al alcance de ese lado (solo si no hay ningún enemigo)
+  // Fan al alcance de ese lado (solo si no hay ningún enemigo)
   findProp(side) {
     let best = null;
     for (const p of this.props) {
@@ -409,7 +421,8 @@ export default class GameScene extends Phaser.Scene {
     this.sparks(hx, hy, big || strike.type === 'kick' ? 0xffd166 : 0xffffff, strike.finisher ? 24 : big ? 18 : strike.type === 'kick' ? 14 : 8);
   }
 
-  // Golpe al aire: corta el combo. Uno suelto no se castiga; errar seguido (spam) hace trastabillar.
+  // Golpe al aire: corta el combo. Uno suelto no se castiga; errar seguido (spam) trae un fan corriendo
+  // (y, si SPAM.stumble, hace trastabillar).
   whiff(t = this.now(), side = 0) {
     this.chainLast = -99;
     this.combo = 0;
@@ -417,16 +430,18 @@ export default class GameScene extends Phaser.Scene {
     this.whiffTimes.push(t);
     if (this.whiffTimes.length >= SPAM.whiffs) {
       this.whiffTimes = [];
-      this.stumbleUntil = t + SPAM.stumbleTime;
-      this.player.stumble(SPAM.stumbleTime);
-      sound.stumble();
+      if (SPAM.stumble) {
+        this.stumbleUntil = t + SPAM.stumbleTime;
+        this.player.stumble(SPAM.stumbleTime);
+        sound.stumble();
+      }
       // Spam: entra un fan corriendo del lado que tocabas
       if (side) this.spawnFan(side, true);
     }
   }
 
   spawnFan(side, running) {
-    if (this.props.some((p) => p.kind === 'bystander')) return;
+    if (this.props.some((p) => p.kind === 'bystander' && !p.selfie)) return;
     this.fanReadyAt = this.now() + BYSTANDER.cooldown;
     this.props.push(new Bystander(this, side, running));
   }
@@ -444,6 +459,7 @@ export default class GameScene extends Phaser.Scene {
   }
 
   onKill(target) {
+    this.lastKillAt[target.side] = this.now();
     this.curStreak++;
     this.bump('streak', this.curStreak);
     this.bump('kills', this.kills);
@@ -464,11 +480,12 @@ export default class GameScene extends Phaser.Scene {
       sound.wave();
       this.game.events.emit('wave', this.wave);
     }
-    // A veces, si falta vida, aparece un corazón
+    // A veces, si falta vida, aparece el fan de la selfie (da vida)
     const t = this.now();
-    if (this.lives < PLAYER.lives && t >= this.heartReadyAt && Math.random() < HEART.chance) {
-      this.heartReadyAt = t + HEART.cooldown;
-      this.props.push(new Heart(this, Math.random() < 0.5 ? -1 : 1));
+    if (this.lives < PLAYER.lives && t >= this.selfieReadyAt && Math.random() < SELFIE.chance
+      && !this.props.some((p) => p.selfie && p.alive)) {
+      this.selfieReadyAt = t + SELFIE.cooldown;
+      this.props.push(new Bystander(this, Math.random() < 0.5 ? -1 : 1, false, true));
     }
   }
 
@@ -517,7 +534,7 @@ export default class GameScene extends Phaser.Scene {
     }
   }
 
-  // Le pegaste a un fan: se va corriendo y perdés combo, poder y puntos
+  // Le pegaste a un fan: se va corriendo y perdés combo, poder, puntos y una vida
   hitBystander(b) {
     b.onHit();
     this.whiffTimes = [];
@@ -528,13 +545,28 @@ export default class GameScene extends Phaser.Scene {
     sound.innocent();
     this.cameras.main.shake(150, 0.006);
     this.popup(b.x, FLOOR_Y - 520, '¡ERA UN FAN!', '#ff3c5a', 48);
+    // Te cuesta una vida (como un golpe recibido); al de la selfie no, solo te quedás sin la foto
+    if (BYSTANDER.lifeLoss && !b.selfie) this.enemyStrikes(null);
   }
 
-  collectHeart(h) {
+  // Fan de la selfie: se acerca cuando no hay ningún enemigo cerca (ni botellas, ni agarre)
+  selfieClear() {
+    return this.mode === 'playing' && !this.grab && !this.props.some((p) => p.kind === 'bottle')
+      && !this.enemies.some((e) => e.alive && e.dist() < SELFIE.clearDist);
+  }
+
+  // Llegó al lado de Duki: Duki lo mira para la foto
+  selfieStart(b) {
+    if (!this.pending) this.player.face(b.side);
+  }
+
+  selfieTaken(b) {
     this.lives = Math.min(PLAYER.lives, this.lives + 1);
-    h.collect(PLAYER_X, FLOOR_Y - 300);
+    sound.shutter();
     sound.heart();
-    this.popup(PLAYER_X, FLOOR_Y - 520, '+1 VIDA', '#ff3c5a', 52);
+    this.cameras.main.flash(120, 255, 255, 255);
+    this.popup((PLAYER_X + b.x) / 2, FLOOR_Y - 540, '+1 VIDA', '#ff3c5a', 52);
+    this.emitHud();
   }
 
   // Agarrador: si su golpe conecta te agarra (si sos invulnerable, falla)
@@ -724,20 +756,22 @@ export default class GameScene extends Phaser.Scene {
 
   boss() { return this.enemies.find((e) => e.alive && e.type.boss); }
 
-  spawn(side, key = this.pickType()) {
+  // pair: si es agarrador, si entra en pinza (sin decir: a veces, GRAB.pairChance)
+  spawn(side, key = this.pickType(), pair) {
     const count = this.enemies.filter((e) => e.alive && e.side === side).length;
     if (count >= (this.boss() ? BOSS.maxPerSide : DIFFICULTY.maxAlivePerSide)) return false;
     const e = new Enemy(this, side, key, ENEMY_TYPES[key], this.mods());
     this.enemies.push(e);
-    if (e.type.grab) this.pincer(e);
+    if (e.type.grab && (pair ?? Math.random() < GRAB.pairChance)) this.pincer(e);
     return e;
   }
 
-  // Agarrador en pinza: entra otro del lado contrario, ubicado para que lleguen casi a la vez.
-  // El otro llega un poco después: si pegara primero, Duki quedaría invulnerable y el agarre fallaría.
+  // Agarrador en pinza: entra otro agarrador del lado contrario, ubicado para que lleguen casi a la vez.
+  // El segundo llega un poco después: mientras peleás con uno, el otro te agarra.
   pincer(g) {
-    const c = this.spawn(-g.side, 'normal');
+    const c = this.spawn(-g.side, GRAB.pincerType, false);
     if (!c) return;
+    g.partner = c;
     const travel = (g.dist() - ENEMY.contactDist) * c.speed / g.speed + c.speed * GRAB.pincerDelay;
     c.root.x = PLAYER_X + c.side * (ENEMY.contactDist + travel);
   }
@@ -759,9 +793,10 @@ export default class GameScene extends Phaser.Scene {
 
   updateSpawner(dt) {
     const rnd = () => (Math.random() < 0.5 ? -1 : 1);
+    if (this.props.some((p) => p.busy)) return;
     // Presentación: mientras el tipo nuevo esté vivo no aparece nadie más
     if (this.presenting) {
-      if (this.presenting.alive) return;
+      if (this.presenting.some((e) => e.alive)) return;
       this.presenting = null;
       this.spawnTimer = Math.min(this.spawnTimer, 1);
     }
@@ -783,7 +818,8 @@ export default class GameScene extends Phaser.Scene {
     if (fresh) {
       if (!this.screenClear()) return;
       this.introduced.add(fresh[0]);
-      this.presenting = this.spawn(rnd(), fresh[0]);
+      const e = this.spawn(rnd(), fresh[0], true);
+      this.presenting = e ? [e, e.partner].filter(Boolean) : null;
       return;
     }
     this.spawnTimer -= dt;
@@ -871,8 +907,11 @@ export default class GameScene extends Phaser.Scene {
     const tiltTarget = slowCam || (this.powerCam && t < this.powerCam.contactAt) ? this.slowTilt : 0;
     cam.rotation += (tiltTarget - cam.rotation) * (1 - Math.pow(slowCam ? 0.9 : 0.85, dt * 60));
     cam.scrollX = this.camX;
-    // Mantiene fija la altura del pecho al hacer zoom, así los pies no se van de cuadro
-    cam.scrollY = (CAMERA.focusY - H / 2) * (1 - 1 / zoom);
+    // Mantiene fija la altura del pecho al hacer zoom, así los pies no se van de cuadro. En cámara lenta
+    // (más zoom y franjas de cine) centra a Duki en la pantalla para que entre entero entre las franjas.
+    this.slowBlend = (this.slowBlend || 0) + ((slowCam ? 1 : 0) - (this.slowBlend || 0)) * (1 - Math.pow(0.85, dt * 60));
+    const normalY = (CAMERA.focusY - H / 2) * (1 - 1 / zoom);
+    cam.scrollY = Phaser.Math.Linear(normalY, (this.slowFocus ?? CAMERA.slowFocusY) - H / 2, this.slowBlend);
   }
 
   // --- Efectos ---

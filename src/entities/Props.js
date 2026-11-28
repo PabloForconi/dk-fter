@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
-import { W, FLOOR_Y, PLAYER_X, BYSTANDER, HEART, BOTTLE } from '../config.js';
+import { W, FLOOR_Y, PLAYER_X, CAMERA, BYSTANDER, SELFIE, BOTTLE } from '../config.js';
 
 // Cosas en escena que no son enemigos pero se tocan igual, del lado donde están:
-// botellas (se devuelven), fans (no hay que pegarles) y corazones (dan vida).
+// botellas (se devuelven) y fans (no hay que pegarles; el de la selfie da vida).
 // Todas tienen kind, side, dist(), alive, update(dt) y remove().
 
 const FONT = '"Arial Black", Impact, sans-serif';
@@ -23,9 +23,11 @@ class Prop {
 // Fan que entra a sacarse una foto con Duki y se va. Si le pegás, sale corriendo (y lo pagás).
 export class Bystander extends Prop {
   // running: entra corriendo (el que aparece cuando hacés spam)
-  constructor(scene, side, running = false) {
+  // selfie: el que da vida (se queda lejos sacando fotos y se acerca cuando no hay enemigos cerca)
+  constructor(scene, side, running = false, selfie = false) {
     super();
     this.kind = 'bystander';
+    this.selfie = selfie;
     this.scene = scene;
     this.side = side;
     this.state = 'in';
@@ -34,6 +36,11 @@ export class Bystander extends Prop {
     this.inSpeed = running ? BYSTANDER.runInSpeed : BYSTANDER.speed;
     const stop = running ? BYSTANDER.spamStopDist : BYSTANDER.stopDist;
     this.stopAt = R.Between(stop[0], stop[1]);
+    if (selfie) {
+      // Lejos, cerca del borde visible por donde entró
+      this.inSpeed = SELFIE.walkSpeed;
+      this.stopAt = W / (2 * (CAMERA.baseZoom + CAMERA.comboZoomMax)) - CAMERA.shift - SELFIE.edge;
+    }
     this.poseTime = R.FloatBetween(BYSTANDER.poseTime[0], BYSTANDER.poseTime[1]);
     const x = side < 0 ? -BYSTANDER.spawnOffset : W + BYSTANDER.spawnOffset;
     this.root = scene.add.container(x, FLOOR_Y).setDepth(8.5);
@@ -58,15 +65,37 @@ export class Bystander extends Prop {
 
   flip() { this.body.scaleX = -this.body.scaleX; }
 
+  // El de la selfie viene corriendo o se la está sacando: mientras, no entra nadie
+  get busy() { return this.selfie && (this.state === 'rush' || this.state === 'selfie'); }
+
   update(dt) {
     if (this.gone) return;
     this.t += dt;
     const d = this.dist();
     if (this.state === 'in') {
-      if (d > this.stopAt) {
+      if (d > this.stopAt + 0.5) {
         this.root.x -= this.side * Math.min(this.inSpeed * dt, d - this.stopAt);
         this.body.y = -Math.abs(Math.sin(this.t * (this.inSpeed > BYSTANDER.speed ? 16 : 7))) * 8;
-      } else { this.state = 'pose'; this.timer = 0; this.body.y = 0; }
+      } else { this.state = this.selfie ? 'wait' : 'pose'; this.timer = 0; this.body.y = 0; }
+    } else if (this.state === 'wait') {
+      // Te saca fotos de lejos mientras peleás; cuando no queda nadie cerca, viene corriendo
+      this.timer += dt;
+      this.flashDot.setVisible(this.timer % SELFIE.flashEvery < 0.07);
+      if (this.timer >= SELFIE.minWait && this.scene.selfieClear()) { this.state = 'rush'; this.flashDot.setVisible(false); }
+      else if (this.timer >= SELFIE.maxWait) { this.state = 'out'; this.flashDot.setVisible(false); this.flip(); }
+    } else if (this.state === 'rush') {
+      this.root.x -= this.side * Math.min(SELFIE.rushSpeed * dt, d - SELFIE.selfieDist);
+      this.body.y = -Math.abs(Math.sin(this.t * 16)) * 8;
+      if (d - SELFIE.selfieDist <= 1) { this.state = 'selfie'; this.timer = 0; this.body.y = 0; this.shot = false; this.scene.selfieStart(this); }
+    } else if (this.state === 'selfie') {
+      // Se arrima, levanta el celu y saca la selfie
+      this.timer += dt;
+      const p = Math.min(1, this.timer / SELFIE.selfieTime);
+      this.body.angle = -8 * this.side * Math.sin(p * Math.PI);
+      this.body.y = -26 * Math.sin(p * Math.PI);
+      if (!this.shot && p >= 0.5) { this.shot = true; this.flashDot.setVisible(true).setScale(2.2); this.scene.selfieTaken(this); }
+      if (p >= 0.62) this.flashDot.setVisible(false).setScale(1);
+      if (p >= 1) { this.state = 'flee'; this.body.angle = 0; this.flip(); }
     } else if (this.state === 'pose') {
       // Saca fotos con flash
       this.timer += dt;
@@ -81,7 +110,7 @@ export class Bystander extends Prop {
   }
 
   onHit() {
-    if (this.state === 'in' || this.state === 'pose') this.flip();
+    if (this.state !== 'out' && this.state !== 'flee') this.flip();
     this.state = 'flee';
     this.flashDot.setVisible(false);
     this.label.setText('¡EY!').setColor('#ff3c5a');
@@ -89,53 +118,8 @@ export class Bystander extends Prop {
   }
 }
 
-// Corazón de vida: entra flotando, espera un rato y se va
-export class Heart extends Prop {
-  constructor(scene, side) {
-    super();
-    this.kind = 'heart';
-    this.scene = scene;
-    this.side = side;
-    this.state = 'in';
-    this.timer = 0;
-    this.t = 0;
-    const x = side < 0 ? -120 : W + 120;
-    this.root = scene.add.container(x, FLOOR_Y - 140).setDepth(12);
-    const g = scene.add.graphics();
-    g.fillStyle(0xff3c5a, 0.25).fillCircle(0, 0, 70);
-    g.fillStyle(0xff3c5a).fillCircle(-20, -12, 24).fillCircle(20, -12, 24).fillTriangle(-43, -4, 43, -4, 0, 42);
-    g.fillStyle(0xffffff, 0.7).fillCircle(-26, -20, 7);
-    this.root.add(g);
-  }
-
-  update(dt) {
-    if (this.gone) return;
-    this.t += dt;
-    this.root.y = FLOOR_Y - 140 + Math.sin(this.t * 4) * 14;
-    const d = this.dist();
-    if (this.state === 'in') {
-      if (d > HEART.hoverDist) this.root.x -= this.side * Math.min(HEART.speed * dt, d - HEART.hoverDist);
-      else this.state = 'hover';
-    } else if (this.state === 'hover') {
-      this.timer += dt;
-      if (this.timer > HEART.life - 1) this.root.setAlpha(this.timer % 0.2 < 0.1 ? 0.35 : 1);   // titila antes de irse
-      if (this.timer >= HEART.life) this.state = 'out';
-    } else {
-      this.root.x += this.side * HEART.speed * dt;
-      if (d > W / 2 + 200) this.remove();
-    }
-  }
-
-  collect(toX, toY) {
-    this.gone = true;
-    this.scene.tweens.add({
-      targets: this.root, x: toX, y: toY, scale: 1.6, alpha: 0, duration: 350, ease: 'Quad.in',
-      onComplete: () => this.root.destroy(),
-    });
-  }
-}
-
-// Botella del tirador: viaja en arco hacia Duki; si la devolvés, vuelve derecha y le pega a él
+// Botella del tirador: viaja casi recta hacia Duki girando hacia adelante; si la devolvés, vuelve derecha,
+// un poco más rápido y girando menos, y le pega a él
 export class Bottle extends Prop {
   constructor(scene, from) {
     super();
@@ -166,14 +150,16 @@ export class Bottle extends Prop {
 
   update(dt) {
     if (this.gone) return;
-    this.root.rotation += 14 * dt * this.side;
     this.shadow.x = this.root.x;
     if (this.state === 'fly') {
+      // Giro hacia adelante: va hacia -side, así que gira para ese lado
+      this.root.rotation -= BOTTLE.spin * dt * this.side;
       this.root.x -= this.side * BOTTLE.speed * dt;
       const p = Phaser.Math.Clamp(1 - this.dist() / this.startDist, 0, 1);
-      this.root.y = this.baseY - Math.sin(p * Math.PI) * BOTTLE.arc + p * 60;
+      this.root.y = this.baseY + p * BOTTLE.drop;
       if (this.dist() <= BOTTLE.hitDist) this.scene.bottleHitsPlayer(this);
     } else {
+      this.root.rotation += BOTTLE.backSpin * dt * this.side;
       this.root.x += this.side * BOTTLE.backSpeed * dt;
       if (this.from.alive && this.dist() >= this.from.dist() - 30) this.scene.bottleHitsThrower(this);
       else if (this.dist() > W / 2 + 300) this.remove();
@@ -182,7 +168,6 @@ export class Bottle extends Prop {
 
   deflect() {
     this.state = 'back';
-    this.root.y = this.baseY + 40;
   }
 
   // Se rompe: vidrios para todos lados

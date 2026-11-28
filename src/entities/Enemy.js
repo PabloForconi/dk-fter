@@ -1,5 +1,9 @@
 import Phaser from 'phaser';
-import { W, FLOOR_Y, PLAYER_X, PLAYER, ENEMY, BOSS } from '../config.js';
+import { W, FLOOR_Y, PLAYER_X, PLAYER, ENEMY, BOSS, CAMERA } from '../config.js';
+
+// Dónde se para el tirador: cerca del borde visible por donde entró (con el zoom de combo al máximo y la
+// cámara corrida para el otro lado, para que no quede afuera)
+const throwDist = () => W / (2 * (CAMERA.baseZoom + CAMERA.comboZoomMax)) - CAMERA.shift - ENEMY.throwEdge;
 
 // Enemigo placeholder: silueta armada con formas, color según el tipo.
 // Se dibuja mirando a la derecha (+x) con los pies en (0, 0) y se espeja según el lado.
@@ -173,7 +177,7 @@ export default class Enemy {
         if (this.jumpsLeft > 0 && d <= ENEMY.jumpDist) { this.startJump(); break; }
         // Tirador: se queda lejos tirando botellas mientras le queden
         if (this.bottles > 0) {
-          if (this.walk(dt, Math.max(stopDist, ENEMY.throwDist), false)) {
+          if (this.walk(dt, Math.max(stopDist, throwDist()), false)) {
             this.throwTimer -= dt;
             if (this.throwTimer <= 0) { this.state = 'throw'; this.timer = 0; this.thrown = false; }
           }
@@ -386,6 +390,8 @@ export default class Enemy {
     // Armadura del jefe: mientras pega, los golpes comunes le hacen daño pero no lo frenan enseguida
     const big = strike.heavy || strike.finisher || strike.power;
     if (this.type.armor && this.state === 'attack' && !big && ++this.armorCount < (this.type.armorHits ?? BOSS.armorHits)) return false;
+    // walkArmor (agarrador): mientras se acerca, los golpes comunes le hacen daño pero no lo frenan
+    if (this.type.walkArmor && this.state === 'approach' && !big) return false;
     this.armorCount = 0;
     this.state = 'hurt';
     this.timer = 0;

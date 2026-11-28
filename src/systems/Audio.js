@@ -274,6 +274,14 @@ class Sound {
     this.hiss(t, 0.15, 0.4, b, 'highpass', 4000);
   }
 
+  // Obturador de cámara (selfie)
+  shutter() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, b = this.sfxBus;
+    this.hiss(t, 0.03, 0.5, b, 'bandpass', 3500, 2);
+    this.hiss(t + 0.07, 0.05, 0.4, b, 'bandpass', 2500, 2);
+  }
+
   heart() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;

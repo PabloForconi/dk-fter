@@ -134,8 +134,9 @@ export const ENEMY = {
   feintMargin: 60,       // px más allá del alcance de Duki donde frena a amagar
   feintTime: 0.34,
   feintBack: 50,         // al terminar el amague da un saltito atrás
-  // Tirador (bottles): se queda a throwDist y tira botellas cada throwEvery s; cuando se le acaban, entra a pegar
-  throwDist: 640,
+  // Tirador (bottles): se queda cerca del borde por donde entró (a throwEdge px del borde visible, ver
+  // throwDist() en Enemy.js) y tira botellas cada throwEvery s; cuando se le acaban, entra a pegar
+  throwEdge: 110,
   throwEvery: 1.7,
   throwWind: 0.3,        // lo que tarda el movimiento de tirar
   // Saltarín (jumps): a jumpDist salta por encima de Duki y cae del otro lado
@@ -148,6 +149,7 @@ export const ENEMY = {
 export const SPAM = {
   whiffs: 2,             // golpes al aire...
   window: 0.6,           // ...dentro de este tiempo
+  stumble: false,        // trastabillar (desactivado por ahora: alcanza con los fans)
   stumbleTime: 0.5,      // segundos sin poder pegar
 };
 
@@ -163,15 +165,20 @@ export const GRAB = {
   taps: 7,
   time: 1.6,
   throwDamage: 1,
-  pincerDelay: 0.25,     // el compañero de la pinza llega este tiempo después que el agarrador
+  pincerType: 'grabber', // el compañero de la pinza: otro agarrador del lado contrario
+  pairChance: 0.3,       // la presentación siempre es en pareja; después, solo a veces
+  pincerDelay: 0.35,     // llega este tiempo después que el primero (mientras peleás con uno, el otro te agarra)
 };
 
 // Botellas del tirador: tocás su lado cuando viene y la devolvés (le pega a él)
 export const BOTTLE = {
-  speed: 620,
-  backSpeed: 1300,
-  arc: 90,
-  deflectRange: 380,     // desde esta distancia al centro se puede devolver
+  speed: 620,            // casi en línea recta hacia Duki, girando hacia adelante
+  backSpeed: 870,        // devuelta: un poco más rápido, derecha y con menos giro
+  drop: 70,              // cuánto baja en todo el viaje (de la mano del tirador al pecho de Duki)
+  spin: 11,              // rad/s de ida
+  backSpin: 5,           // rad/s de vuelta
+  deflectRange: 250,     // desde esta distancia al centro se puede devolver: hay que tocar justo
+  kickFrom: 215,         // más lejos que esto se devuelve de patada; más cerca, de piña
   hitDist: 80,           // a esta distancia te pega
   damage: 3,
 };
@@ -191,15 +198,25 @@ export const BYSTANDER = {
   poseTime: [1.6, 2.6],
   powerLoss: 0.25,
   scoreLoss: 300,
+  lifeLoss: true,        // pegarle a un fan saca una vida (al de la selfie no: solo te quedás sin la foto)
+  killGrace: 0.3,        // s después de matar de un lado en que un toque ahí no le pega al fan (sale al aire)
 };
 
-// Corazón de vida: a veces, si te falta vida; se agarra tocando su lado
-export const HEART = {
-  chance: 0.05,          // por enemigo derrotado
-  cooldown: 25,          // segundos mínimos entre corazones
-  speed: 320,
-  hoverDist: 250,
-  life: 3.5,
+// Fan de la selfie (da vida): a veces, si te falta vida, entra un fan que se queda lejos sacándote fotos
+// mientras peleás. Cuando no queda ningún enemigo cerca, viene corriendo, se saca una selfie con Duki
+// (+1 vida) y se va corriendo. Si le pegás antes, se va sin foto.
+export const SELFIE = {
+  chance: 0.05,          // por enemigo derrotado, si te falta vida
+  cooldown: 25,          // segundos mínimos entre uno y otro
+  edge: 150,             // espera a esta distancia del borde visible por donde entró
+  walkSpeed: 320,
+  flashEvery: 0.55,      // fotos de lejos
+  clearDist: 560,        // se acerca cuando no hay ningún enemigo más cerca que esto
+  minWait: 1.2,          // espera al menos esto antes de acercarse
+  maxWait: 16,           // si nunca te sacás de encima a los enemigos, se va sin foto
+  rushSpeed: 1100,
+  selfieDist: 175,       // dónde se para al lado de Duki
+  selfieTime: 0.9,       // la foto sale a la mitad
 };
 
 // Jefe cada 'every' muertes (más vida cada vez). Mientras está, aparecen menos enemigos.
@@ -256,8 +273,9 @@ export const ENEMY_TYPES = {
   guard:  { hp: [3, 4], speed: 260, attackTime: 0.44, color: 0x3fa34d, scale: 1.05, score: 250, unlockKills: 14, weight: 2, intro: true, guard: true, guardHits: [2, 3] },
   thrower: { hp: [2, 2], speed: 300, attackTime: 0.42, color: 0xb5651d, scale: 0.98, score: 200, unlockKills: 20, weight: 1.5, intro: true, bottles: [2, 3] },
   jumper:  { hp: [2, 2], speed: 420, attackTime: 0.36, color: 0x29e7cd, scale: 0.9,  score: 200, unlockKills: 28, weight: 1.5, intro: true, jumps: true },
-  // El agarrador entra en pinza con otro del lado contrario, y su golpe aguanta uno común (armorHits)
-  grabber: { hp: [3, 4], speed: 280, attackTime: 0.5,  color: 0x7d8597, scale: 1.15, score: 300, unlockKills: 36, weight: 1.3, intro: true, grab: true, armor: true, armorHits: 2 },
+  // El agarrador entra en pinza con otro agarrador del lado contrario. Mientras camina los golpes comunes no lo
+  // frenan (walkArmor) y su golpe aguanta uno común (armorHits): mientras peleás con uno, el otro te agarra
+  grabber: { hp: [4, 5], speed: 280, attackTime: 0.5,  color: 0x7d8597, scale: 1.15, score: 300, unlockKills: 36, weight: 1.3, intro: true, grab: true, armor: true, armorHits: 2, walkArmor: true },
   tough:  { hp: [5, 6], speed: 230, attackTime: 0.46, color: 0x8e6bd1, scale: 1.12, score: 300, unlockKills: 42, weight: 2 },
   brute:  { hp: [8, 9], speed: 200, attackTime: 0.5,  color: 0x2e86ab, scale: 1.25, score: 500, unlockKills: 55, weight: 1.5 },
   // El jefe no sale al azar (unlockKills Infinity): aparece cada BOSS.every muertes
@@ -303,15 +321,19 @@ export const CAMERA = {
   comboZoomPer: 0.0025,
   comboZoomMax: 0.08,
   gameOverZoom: 0.1,
-  // Cámara lenta (remate o poder): zoom extra según cuántos enemigos hay en pantalla
-  // (más enemigos -> más cerca), con algo de azar para que no sea siempre igual, e inclinación.
-  slowZoomMin: 0.16,      // con 1 enemigo
-  slowZoomMax: 0.4,       // con slowZoomCrowd o más
-  slowZoomCrowd: 6,
-  slowZoomRandom: 0.06,   // ± azar
+  // Cámara lenta (remate o poder): zoom extra al azar entre slowZoomMin y slowZoomMax (cada vez distinto:
+  // al menos slowZoomMinDiff del anterior), un poco más cerca con más enemigos, e inclinación.
+  slowZoomMin: 0.35,      // plano entero
+  slowZoomMax: 0.95,      // plano cerrado (de la cabeza a la cintura)
+  slowZoomMinDiff: 0.18,
+  slowZoomCrowd: 6,       // con tantos enemigos o más, slowZoomCrowdBonus extra
+  slowZoomCrowdBonus: 0.1,
+  slowFullBody: 0.45,     // hasta este zoom extra Duki entra entero entre las franjas; más cerca, se encuadra la cara
   slowTiltMin: 2,         // grados
   slowTiltMax: 7,
   slowShift: 150,         // la cámara se corre hacia el lado del golpe
+  slowFocusY: 690,        // en cámara lenta esta altura (centro de Duki) queda en el medio de la pantalla, entre las franjas
+  slowFocusCloseY: 600,   // ...y en el plano más cerrado, esta (pecho y cara)
   slowLerp: 0.85,
   // Poder: se acerca durante la patada lenta, al impacto se aleja más que lo normal y vuelve
   powerZoomIn: 0.38,      // extra sobre baseZoom mientras carga
