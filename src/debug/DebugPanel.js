@@ -42,6 +42,7 @@ export default function debugPanel(game) {
     #dbg .status { color: #a49fc2; font-size: 12px; min-height: 2.6em; }
     #dbg .status b { color: #ffd166; }
     #dbg .big { width: 100%; justify-content: center; }
+    #dbg input[type=range] { flex: 1; accent-color: #ffd166; min-width: 0; }
   `;
   document.head.appendChild(css);
 
@@ -53,6 +54,8 @@ export default function debugPanel(game) {
   panel.innerHTML = `
     <div class="top"><b>Debug</b><button data-a="cerrar">Cerrar</button></div>
     <div class="status" id="dbg-status"></div>
+    <h3>Velocidad del juego: <span id="dbg-vel">1x</span></h3>
+    <div class="row"><input id="dbg-speed" type="range" min="0.05" max="2" step="0.05" value="1" aria-label="Velocidad del juego"><button data-a="vel1">1x</button></div>
     <h3>Lado</h3>
     <div class="row"><button data-lado="-1">← Izquierda</button><button data-lado="0" class="on">Al azar</button><button data-lado="1">Derecha →</button></div>
     <h3>Viene de a uno</h3>
@@ -113,6 +116,20 @@ export default function debugPanel(game) {
     $('[data-a="god"]').classList.toggle('on', god);
   }
 
+  // Velocidad del juego en tiempo real: escala el tiempo que le llega al juego en cada cuadro (todo: enemigos,
+  // animaciones, efectos, relojes), sin tocar el código del juego
+  let speed = 1, vt = null;
+  const base = game.loop.callback;
+  game.loop.callback = (time, delta) => { const d = delta * speed; vt = (vt ?? time) + d; base(vt, d); };
+  const setSpeed = (v) => {
+    speed = Math.max(0.05, Math.min(2, +v));
+    // los tweens (efectos, carteles, vidrios) llevan su propio reloj: también se frenan
+    for (const sc of game.scene.getScenes(false)) if (sc.tweens) sc.tweens.timeScale = speed;
+    $('#dbg-speed').value = speed;
+    $('#dbg-vel').textContent = (Math.round(speed * 100) / 100).toString().replace('.', ',') + 'x';
+  };
+  $('#dbg-speed').addEventListener('input', (e) => setSpeed(e.target.value));
+
   btn.addEventListener('click', () => { panel.hidden = false; btn.hidden = true; status(); });
   panel.addEventListener('click', (ev) => {
     const b = ev.target.closest('button'); if (!b) return;
@@ -127,6 +144,7 @@ export default function debugPanel(game) {
       if (elegido && playing() && !gs.enemies.some((e) => e.alive)) { spawnElegido(); wait = NEXT_DELAY; }
     } else switch (b.dataset.a) {
       case 'cerrar': panel.hidden = true; btn.hidden = false; break;
+      case 'vel1': setSpeed(1); break;
       case 'todos': {
         if (!playing()) break;
         // uno de cada, alternando lados y escalonados para que no entren encimados

@@ -3,7 +3,7 @@
 // Para las que son loop (la guardia quieta) busca el tramo que mejor empalma el último cuadro con el primero.
 // Además saca los cuadros repetidos y los quietos largos (lista 'cuadros').
 // Escribe desde/hasta/cuadros en anim/recortes/nombres.json (salvo las que tengan "fijo": true, que se respetan).
-// Uso: node tools/acciones.mjs --cortes CARPETA   (carpeta con los cuadros del video entero, de `npm run recortar`)
+// Uso: node tools/acciones.mjs --cortes CARPETA [--solo clave_o_accion,...]   (carpeta con los cuadros del video entero, de `npm run recortar`)
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -35,7 +35,9 @@ async function load(dir) {
 const diff = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; };
 const median = (xs) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
 
+const solo = opt('solo')?.split(',');   // --solo clave1,clave2: solo esos videos (el resto queda como está)
 for (const v of info.videos) {
+  if (solo && !solo.includes(v.clave) && !solo.includes(v.accion)) continue;
   if (v.fijo) { console.log(`${v.nombre}: fijo ${v.desde}-${v.hasta}`); continue; }
   const dir = path.join(cortes, v.clave);
   if (!fs.existsSync(dir)) { console.log(`${v.nombre}: no está en ${cortes}`); continue; }

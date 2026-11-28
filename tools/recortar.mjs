@@ -59,13 +59,16 @@ if (opt('accion')) {
   video = 'anim/' + file; name = opt('nombre', v.accion);
   list = v.cuadros || Array.from({ length: v.hasta - v.desde + 1 }, (_, i) => v.desde + i);
 }
-// Videos con estela blanca dibujada (marcados "estela": true en anim/recortes/nombres.json, o --estela)
-const ESTELA = flag('estela') || (() => {
+// Efectos dibujados en el video (en anim/recortes/nombres.json): "estela": true los deja blancos y semitransparentes;
+// "efecto": "quitar" los borra (queda solo el personaje: la parte más grande, sin lo claro pegado al fondo)
+const ENTRY = (() => {
   try {
     const clave = path.basename(video || '').replace('magnific_', '').replace('-static-locked-off-camera', '').replace(/\.\w+$/, '');
-    return !!JSON.parse(fs.readFileSync('anim/recortes/nombres.json', 'utf8')).videos.find((v) => v.clave === clave)?.estela;
-  } catch { return false; }
+    return JSON.parse(fs.readFileSync('anim/recortes/nombres.json', 'utf8')).videos.find((v) => v.clave === clave) || {};
+  } catch { return {}; }
 })();
+const QUITAR = flag('quitar-efecto') || ENTRY.efecto === 'quitar';
+const ESTELA = flag('estela') || !!ENTRY.estela || QUITAR;
 if (!video || !name) { console.log('Uso: npm run recortar -- <video> <nombre> [--desde N] [--hasta N] [--alto PX]   o   npm run recortar -- --accion jab'); process.exit(1); }
 
 const probe = (() => { try { execFileSync(ffmpeg, ['-hide_banner', '-i', video], { stdio: 'pipe' }); } catch (e) { return String(e.stderr); } })();
@@ -234,13 +237,19 @@ function cut(f) {
     a[p] = shadow[p] || hole[p] ? 0 : dist[p] <= T_IN ? 0 : Math.min(255, Math.round(255 * (dist[p] - T_IN) / (T_OUT - T_IN)));
   }
   // manchitas sueltas
-  const lab2 = new Uint8Array(N);
+  const lab2 = new Uint8Array(N), comps = [];
   for (let p = 0; p < N; p++) {
     if (a[p] < 128 || lab2[p]) continue;
     const comp = [], q = [p]; lab2[p] = 1;
     while (q.length) { const c = q.pop(); comp.push(c); const x = c % VW;
       for (const n of [x > 0 ? c - 1 : -1, x < VW - 1 ? c + 1 : -1, c - VW, c + VW]) if (n >= 0 && n < N && !lab2[n] && a[n] >= 128) { lab2[n] = 1; q.push(n); } }
     if (comp.length < SPECK_MAX) for (const c of comp) a[c] = 0;
+    else comps.push(comp);
+  }
+  // Sin efectos: solo queda la parte más grande (el personaje)
+  if (QUITAR && comps.length > 1) {
+    comps.sort((x, y) => y.length - x.length);
+    for (const comp of comps.slice(1)) for (const c of comp) a[c] = 0;
   }
   // Neblina: píxeles casi transparentes sueltos lejos del cuerpo (ruido del fondo). No se ven, pero agrandan
   // el cuadro y el juego los contaría como alcance del golpe. Queda solo lo que está a HAZE px del cuerpo.
@@ -295,7 +304,7 @@ function cut(f) {
     }
     for (let p = 0; p < N; p++) if (veil[p]) {
       const l = f[p * 3] + f[p * 3 + 1] + f[p * 3 + 2], pl = plate[p * 3] + plate[p * 3 + 1] + plate[p * 3 + 2];
-      a[p] = Math.max(1, Math.min(255, Math.round(255 * (l - pl) / (765 - pl) * ESTELA_K)));
+      a[p] = QUITAR ? 0 : Math.max(1, Math.min(255, Math.round(255 * (l - pl) / (765 - pl) * ESTELA_K)));
     }
   }
   // salida RGBA, sacando el color del fondo de los bordes semitransparentes

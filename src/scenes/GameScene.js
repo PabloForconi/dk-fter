@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import {
-  W, H, FLOOR_Y, PLAYER_X, PLAYER, ANIM_FPS, COMBO, STRIKES, CHAINS, FINISHERS, ACCIONES, ENEMY, ENEMY_TYPES, DIFFICULTY, SCORE, CAMERA, POWER, HEAVY, RAGE,
+  W, H, FLOOR_Y, PLAYER_X, PLAYER, ANIM_FPS, COMBO, STRIKES, CHAINS, FINISHERS, ACCIONES, FX, ENEMY, ENEMY_TYPES, DIFFICULTY, SCORE, CAMERA, POWER, HEAVY, RAGE,
   SPAM, PERFECT, GRAB, BOTTLE, BYSTANDER, SELFIE, BOSS, WAVE, CHALLENGES,
 } from '../config.js';
 import { sound } from '../systems/Audio.js';
@@ -143,6 +143,14 @@ export default class GameScene extends Phaser.Scene {
 
     this.lastInputAt = t;
     this.camSide = side;
+    // Tocar el otro lado sin nada cerca de ese lado: Duki solo se da vuelta, en guardia, sin tirar la piña
+    if (side !== this.player.dir
+      && !this.enemies.some((e) => e.alive && e.side === side && e.dist() < ACCIONES.turnClearDist)
+      && !this.props.some((p) => p.alive && p.side === side && p.dist() < ACCIONES.turnClearDist)) {
+      this.player.face(side);
+      this.player.idle();
+      return;
+    }
     this.player.face(side);
 
     const rageMul = this.rage ? RAGE.speed : 1;
@@ -198,11 +206,12 @@ export default class GameScene extends Phaser.Scene {
       return ok.length ? Phaser.Utils.Array.GetRandom(ok) : all.reduce((a, b) => (b.reach > a.reach ? b : a));
     };
     const fast = (s, extra) => ({
-      ...s, contactTime: HEAVY.contactTime[type], recoverSpeed: HEAVY.recoverSpeed, ...extra,
+      ...s, contactTime: HEAVY.contactTime[type], recoverSpeed: s.heavyRecover ?? HEAVY.recoverSpeed, ...extra,
     });
     // Contra la guardia el golpe común no hace daño (los pesados y remates sí)
     const willKill = !target.guarding && target.hp - strike.damage <= 0;
-    const air = target.state === 'jump';   // interceptado en el aire: siempre la patada voladora (nunca pesado ni remate)
+    // Saltarín en el aire, o que todavía no saltó: Duki salta a interceptarlo con la patada voladora (nunca pesado ni remate)
+    const air = target.state === 'jump' || (target.type.jumps && target.jumpsLeft > 0);
     if (air) strike = { ...STRIKES[ACCIONES.antiAir.key], ...ACCIONES.antiAir.strike };
     if (!air && willKill && this.chainIdx + 1 >= COMBO.finisherFrom) {
       // Remate: en cámara lenta solo a veces; si no, el mismo golpe a velocidad normal
@@ -215,6 +224,11 @@ export default class GameScene extends Phaser.Scene {
     }
 
     let windup = strike.slow ? strike.contactFrame / (24 * strike.speed) : strike.contactTime;
+    // Contra el saltarín la patada voladora llega justo cuando él pasa por delante (él no se congela)
+    if (air) {
+      const A = ACCIONES.antiAir;
+      windup = Phaser.Math.Clamp(target.timeToDist(A.meetDist), A.minWindup, A.maxWindup);
+    }
     // Furia: los golpes llegan antes y recupera más rápido (los remates en cámara lenta no cambian)
     if (this.rage && !strike.slow) {
       windup /= RAGE.speed;
@@ -223,16 +237,17 @@ export default class GameScene extends Phaser.Scene {
 
     // Que el puño o el pie calce justo en el frente del enemigo:
     // primero Duki da un paso corto, y lo que falte (o sobre) lo absorbe el enemigo.
-    const gap = target.front() - (strike.reach - COMBO.overlap);
+    // (al saltarín interceptado no: Duki salta en el lugar y él sigue su salto)
+    const gap = air ? 0 : target.front() - (strike.reach - COMBO.overlap);
     const step = Phaser.Math.Clamp(gap, 0, strike.step ?? COMBO.maxStep);
-    const rest = Phaser.Math.Clamp(gap - step, -COMBO.maxPushBack, COMBO.enemySlack);
+    const rest = air ? 0 : Phaser.Math.Clamp(gap - step, -COMBO.maxPushBack, COMBO.enemySlack);
     const moveTime = Math.min(windup, step / COMBO.stepSpeed) * 1000;
     if (step > 1) this.player.stepTo(PLAYER_X + side * step, moveTime);
     if (Math.abs(rest) > 1) target.slideBy(rest, Math.max(40, windup * 1000 * 0.8));
 
     this.player.strike(strike, windup);
     sound.swing(strike.type);
-    target.locked = true;
+    if (!air) target.locked = true;
     this.pending = { target, strike, at: t + windup, stepped: step > 1, perfect };
 
     if (strike.slow) {
@@ -334,6 +349,7 @@ export default class GameScene extends Phaser.Scene {
     const victims = this.enemies.filter((e) => e.alive && e.dist() <= reach);
     const blast = { ...STRIKES[ACCIONES.power], power: true };
     victims.forEach((v, i) => this.hitEnemy(v, blast, i));
+    this.fx(this.player.sprite.x, FLOOR_Y - 220, 'anillo', { scale: 0.9, grow: 3.5, dur: 600, spin: true, depth: 11 });
     for (const e of this.enemies) e.locked = false;
     for (const p of this.props) if (p.kind === 'bottle') p.shatter();
     this.power = 0;
@@ -421,6 +437,13 @@ export default class GameScene extends Phaser.Scene {
     target.locked = false;
     const hx = target.x - target.side * 40;
     const hy = FLOOR_Y - (strike.type === 'kick' ? 230 : 290) * target.type.scale + Math.min(0, target.body.y);   // en el aire, más arriba
+    // los efectos del impacto salen en la punta del golpe (el puño o el pie de Duki en este cuadro)
+    const tip = strike.at ?? (order === 0 && !strike.power ? this.strikeTip() : null);   // strike.at: el golpe no es de Duki (la botella)
+    const ex = tip ? tip.x : hx, ey = tip ? tip.y : hy;
+    // dirección del golpe (del pecho de Duki a la punta): la explosión sale de la mano abierta hacia ahí
+    const sp = this.player.sprite, chestY = sp.y - 260 * sp.scaleY;
+    const aim = tip && !strike.at ? Math.atan2(ey - chestY, ex - sp.x) : (target.side > 0 ? 0 : Math.PI);
+    const burst = { originY: 0.88, rot: aim + Math.PI / 2 };   // la explosión apunta para arriba: se gira hacia el golpe
     const big = strike.finisher || strike.heavy || strike.power;
     if (target.guarding) {
       if (!big) {
@@ -430,7 +453,9 @@ export default class GameScene extends Phaser.Scene {
         this.maxCombo = Math.max(this.maxCombo, this.combo);
         this.addPower(POWER.perHit * 0.5);
         sound.block(broke);
-        this.sparks(hx, hy, 0x7fd7ff, broke ? 18 : 10);
+        this.sparks(ex, ey, 0x7fd7ff, broke ? 18 : 10);
+        if (broke) this.fx(ex, ey, 'esquirlas', { scale: 0.55, tint: 0x9fe3ff, grow: 1.6 });
+        else this.sparkle(ex, ey, aim, target.side, 0x9fe3ff);   // destello celeste contra la guardia
         if (broke) { this.popup(target.x, hy - 110, '¡ROTA!', '#7fd7ff', 44); this.bump('guards'); }
         this.bump('combo', this.combo);
         return;
@@ -457,12 +482,132 @@ export default class GameScene extends Phaser.Scene {
       this.time.delayedCall(order * 60, () => this.popup(target.x, hy - 120, '+' + target.type.score * mult, '#ffd166', 46));
       this.onKill(target);
     } else if (target.type.boss) this.game.events.emit('boss', { hp: target.hp, max: target.maxHp });
-    this.sparks(hx, hy, big || strike.type === 'kick' ? 0xffd166 : 0xffffff, strike.finisher ? 24 : big ? 18 : strike.type === 'kick' ? 14 : 8);
+    this.sparks(ex, ey, big || strike.type === 'kick' ? 0xffd166 : 0xffffff, strike.finisher ? 24 : big ? 18 : strike.type === 'kick' ? 14 : 8);
+    // Efectos de impacto (hoja de efectos): más grandes cuanto más fuerte el golpe
+    if (strike.finisher || strike.power) {
+      this.fx(ex, ey, 'explosion', { scale: 0.55, dur: 220, popFrom: 0.85, popMs: 35, grow: 1.1, ...burst });   // casi al instante y se va rápido
+      // el óvalo rodea el brazo o la pierna: de canto, cruzado a la dirección del golpe (vertical si el golpe va derecho)
+      this.fx(ex, ey, 'anillo_amarillo', { scale: 0.35, grow: 2, dur: 380, rot: aim + Math.PI / 2 });
+      this.burst(ex, ey, 'particulas', 8, { scale: 0.24, dist: [90, 220], dur: 520 });
+    } else if (big) {
+      this.fx(ex, ey, 'explosion', { scale: 0.38, dur: 180, popFrom: 0.85, popMs: 30, grow: 1.1, ...burst });
+    } else {
+      this.sparkle(ex, ey, aim, target.side);   // piña o patada común
+    }
+  }
+
+  // Destello común: la estrella grande en el punto del golpe y tres chicas que salen disparadas con la fuerza del
+  // golpe (hacia adelante, en abanico) y caen. tint: para la guardia (celeste)
+  sparkle(x, y, aim, side, tint) {
+    this.fx(x, y, 'destello_0', { scale: 0.32, dur: 200, spin: true, tint });
+    this.shards(x, y, side, 'destello', 3, { keys: ['destello_1', 'destello_2'], angle: aim, spread: 0.9,
+      speed: [300, 560], gravity: 1300, life: 0.45, scale: 0.42, tint });
+  }
+
+  // Punta del golpe en el mundo: el punto más adelantado (puño o pie) del cuadro actual de Duki.
+  // Se calcula una vez por cuadro leyendo sus píxeles y se guarda.
+  strikeTip() {
+    const sp = this.player.sprite, fr = sp.frame;
+    this.tips ??= new Map();
+    let tip = this.tips.get(fr.name);
+    if (tip === undefined) {
+      tip = null;
+      try {
+        const w = fr.cutWidth, h = fr.cutHeight, cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        const ctx = cv.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(fr.source.image, fr.cutX, fr.cutY, w, h, 0, 0, w, h);
+        const px = ctx.getImageData(0, 0, w, h).data;
+        // primera columna desde la derecha con algo opaco: el promedio de esas filas es la altura de la punta
+        for (let x = w - 1; x >= Math.max(0, w - 40) && !tip; x--) {
+          let sy = 0, n = 0;
+          for (let y = 0; y < h; y++) if (px[(y * w + x) * 4 + 3] > 128) { sy += y; n++; }
+          if (n) tip = { x: fr.x + x, y: fr.y + sy / n };
+        }
+      } catch { tip = null; }
+      this.tips.set(fr.name, tip);
+    }
+    if (!tip) return null;
+    const rw = fr.realWidth, rh = fr.realHeight;
+    const lx = sp.flipX ? rw - tip.x : tip.x;
+    return { x: sp.x + (lx - sp.originX * rw) * sp.scaleX, y: sp.y + (tip.y - sp.originY * rh) * sp.scaleY };
+  }
+
+  // Vidrios que revientan contra algo: salen rebotados para 'dir' (-1/1) en abanico, arriba y abajo, y caen con gravedad
+  // opts.angle: dirección central (si no, horizontal según dir); opts.keys: qué cuadros usar (si no, prefijo_N)
+  shards(x, y, dir, prefix, count, { scale = 0.45, tint, speed = [380, 760], spread = 1.35, gravity = 1700, life = 0.75, angle, keys: only } = {}) {
+    const tex = this.textures.exists('fx') && this.textures.get('fx');
+    if (!tex) return;
+    const keys = only ?? tex.getFrameNames().filter((n) => new RegExp(`^${prefix}_\d+$`).test(n));
+    if (!keys.length) return;
+    for (let i = 0; i < count; i++) {
+      const a = (angle ?? (dir > 0 ? 0 : Math.PI)) + Phaser.Math.FloatBetween(-spread, spread) * (dir > 0 ? 1 : -1);
+      const v = Phaser.Math.Between(speed[0], speed[1]), vx = Math.cos(a) * v, vy = Math.sin(a) * v - 120;
+      const s = scale * FX.scale * Phaser.Math.FloatBetween(0.7, 1.2);
+      let spin = Phaser.Math.FloatBetween(-14, 14);
+      const img = this.add.image(x, y, 'fx', Phaser.Utils.Array.GetRandom(keys)).setDepth(12).setScale(s).setRotation(Math.random() * 6.3);
+      if (tint) img.setTint(tint);
+      let px = x, py = y, pvx = vx, pvy = vy, last = 0;
+      this.tweens.addCounter({
+        from: 0, to: life, duration: life * 1000,
+        onUpdate: (tw) => {
+          const t = tw.getValue(), dt = t - last; last = t;
+          pvy += gravity * dt; px += pvx * dt; py += pvy * dt;
+          // rebote chico contra el piso
+          if (py > FLOOR_Y - 6 && pvy > 0) { py = FLOOR_Y - 6; pvy *= -0.3; pvx *= 0.6; spin *= 0.5; }
+          img.setPosition(px, py); img.rotation += spin * dt;
+          img.setAlpha(t > life * 0.65 ? 1 - (t - life * 0.65) / (life * 0.35) : 1);
+        },
+        onComplete: () => img.destroy(),
+      });
+    }
+  }
+
+  // Piezas sueltas (nombre_0, nombre_1...) que salen disparadas para todos lados, girando y cayendo un poco
+  // opts: scale, dist [mín, máx] px, dur (ms), tint, up (cuánto tiran para arriba), fall (cuánto caen al final)
+  burst(x, y, prefix, count, { scale = 0.3, dist = [60, 180], dur = 480, tint, up = 0.35, fall = 120, depth = 12 } = {}) {
+    const tex = this.textures.exists('fx') && this.textures.get('fx');
+    if (!tex) return;
+    const keys = tex.getFrameNames().filter((n) => n.startsWith(prefix + '_'));
+    if (!keys.length) return;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + Phaser.Math.FloatBetween(-0.4, 0.4);   // repartidas alrededor
+      const d = Phaser.Math.Between(dist[0], dist[1]), s = scale * FX.scale * Phaser.Math.FloatBetween(0.7, 1.15);
+      const img = this.add.image(x, y, 'fx', Phaser.Utils.Array.GetRandom(keys)).setDepth(depth).setScale(s)
+        .setRotation(Math.random() * Math.PI * 2);
+      if (tint) img.setTint(tint);
+      const tx = x + Math.cos(a) * d, ty = y + Math.sin(a) * d * (Math.sin(a) < 0 ? 1 + up : 1);
+      this.tweens.add({ targets: img, x: tx, duration: dur, ease: 'Cubic.out' });
+      this.tweens.add({ targets: img, y: ty, duration: dur * 0.55, ease: 'Cubic.out',
+        onComplete: () => this.tweens.add({ targets: img, y: ty + fall, duration: dur * 0.45, ease: 'Quad.in' }) });
+      this.tweens.add({ targets: img, rotation: img.rotation + Phaser.Math.FloatBetween(-6, 6), alpha: 0, scale: s * 0.6,
+        duration: dur, ease: 'Quad.in', onComplete: () => img.destroy() });
+    }
+  }
+
+  // Efecto suelto de la hoja de efectos: aparece chico, crece y se desvanece
+  // opts: scale (tamaño final), grow (cuánto más crece al irse), dur (ms), tint, spin (gira al azar), flip, alpha
+  // popFrom: tamaño con el que aparece (fracción del final); popMs: cuánto tarda en llegar al tamaño final
+  fx(x, y, key, { scale = 0.4, grow = 1.25, dur = 260, tint, spin = false, flip = false, alpha = 1, depth = 12, originY = 0.5, rot, popFrom = 0.4, popMs, fadeEase = 'Quad.in', turn } = {}) {
+    if (!this.textures.exists('fx') || !this.textures.get('fx').has(key)) return null;
+    scale *= FX.scale;
+    const img = this.add.image(x, y, 'fx', key).setOrigin(0.5, originY).setDepth(depth).setAlpha(alpha).setScale(scale * popFrom).setFlipX(flip);
+    if (rot != null) img.setRotation(rot);
+    if (tint) img.setTint(tint);
+    if (spin) img.setRotation(Math.random() * Math.PI * 2);
+    const inMs = popMs ?? dur * 0.3;
+    this.tweens.add({ targets: img, scale, duration: inMs, ease: 'Back.out' });
+    this.tweens.add({
+      targets: img, scale: scale * grow, alpha: 0, delay: inMs, duration: dur - inMs, ease: fadeEase,
+      rotation: img.rotation + (turn ?? (spin ? 0.6 : 0)) * (Math.random() < 0.5 ? -1 : 1), onComplete: () => img.destroy(),
+    });
+    return img;
   }
 
   // Golpe al aire: corta el combo. Uno suelto no se castiga; errar seguido (spam) trae un fan corriendo
   // (y, si SPAM.stumble, hace trastabillar).
   whiff(t = this.now(), side = 0) {
+    if (side) this.fx(PLAYER_X + side * 190, FLOOR_Y - 290, 'swoosh', { scale: 0.36, alpha: 0.5, dur: 220, flip: side < 0 });
     this.chainLast = -99;
     this.combo = 0;
     this.whiffTimes = this.whiffTimes.filter((w) => t - w < SPAM.window);
@@ -495,6 +640,7 @@ export default class GameScene extends Phaser.Scene {
     sound.perfect();
     this.freezeUntil = this.now() + CAMERA.hitstop * 2.5;
     this.popup(target.x, FLOOR_Y - 560, '¡PERFECTO!', '#9cff57', 48);
+    this.fx(target.x - target.side * 40, FLOOR_Y - 280 * target.type.scale, 'destello_amarillo', { scale: 0.38, grow: 1.3, dur: 420, spin: true, turn: Math.PI });
   }
 
   onKill(target) {
@@ -560,6 +706,7 @@ export default class GameScene extends Phaser.Scene {
     this.bump('deflects');
     this.bump('combo', this.combo);
     this.sparks(b.x, b.root.y, 0xffd166, 10);
+    this.fx(b.x, b.root.y, 'destello_amarillo', { scale: 0.3, dur: 320, spin: true, turn: Math.PI });
     this.popup(b.x, b.root.y - 80, '¡DEVUELTA!', '#ffd166', 40);
     this.emitHud();
   }
@@ -567,15 +714,15 @@ export default class GameScene extends Phaser.Scene {
   bottleHitsPlayer(b) {
     sound.shatter();
     b.shatter();
-    this.enemyStrikes(null);
+    this.enemyStrikes(null, 'cara', b.side);
   }
 
   bottleHitsThrower(b) {
-    const e = b.from;
+    const e = b.from, at = { x: b.x, y: b.root.y };   // el efecto, donde revienta la botella
     sound.shatter();
     b.shatter();
     if (e.alive) {
-      this.hitEnemy(e, { ...STRIKES.cross, damage: BOTTLE.damage, knockback: 0 }, 0);
+      this.hitEnemy(e, { ...STRIKES.cross, damage: BOTTLE.damage, knockback: 0, at }, 0);
       this.emitHud();
     }
   }
@@ -711,7 +858,9 @@ export default class GameScene extends Phaser.Scene {
   mult() { return Math.min(SCORE.maxMult, 1 + Math.floor(this.combo / SCORE.comboStep)); }
 
   // Lo llama el enemigo cuando su golpe llega al final sin ser interrumpido
-  enemyStrikes(enemy) {
+  // Golpe recibido. 'donde': 'cara' o 'cuerpo' elige la animación de Duki (al azar si no se dice; sin animación
+  // cuando el que pegó fue Duki, al fan). 'side': de qué lado vino (Duki mira para ahí y se va para atrás)
+  enemyStrikes(enemy, donde, side = enemy?.side) {
     if (this.mode !== 'playing') return;
     const t = this.now();
     if (t < this.invulnUntil) return;
@@ -720,8 +869,10 @@ export default class GameScene extends Phaser.Scene {
     this.invulnUntil = t + PLAYER.invulnAfterHit;
     this.combo = 0;
     this.chainLast = -99;
-    this.player.hurt(PLAYER.invulnAfterHit);
-    this.cameras.main.shake(380, CAMERA.hurtShake);
+    const anim = side ? ACCIONES.hurt[donde ?? (Math.random() < 0.5 ? 'cara' : 'cuerpo')] : null;
+    if (this.pending) this.flushPending();
+    this.player.hurt(PLAYER.blinkTime, anim, side);
+    this.cameras.main.shake(CAMERA.hurtShakeTime * 1000, CAMERA.hurtShake);
     sound.hurt();
     this.camHurt = CAMERA.hurtZoom;
     this.game.events.emit('hurt');
@@ -916,7 +1067,7 @@ export default class GameScene extends Phaser.Scene {
     if (this.grab && t >= this.grab.until) {
       const e = this.grab.enemy;
       this.endGrab();
-      this.enemyStrikes(e);
+      this.enemyStrikes(e, 'cuerpo');
     }
 
     // Durante un remate el resto del mundo va en cámara lenta (y en furia, un poco más lento)
@@ -985,11 +1136,12 @@ export default class GameScene extends Phaser.Scene {
   // --- Efectos ---
 
   sparks(x, y, color, count) {
-    const ring = this.add.circle(x, y, 20).setStrokeStyle(6, color, 0.9).setDepth(12);
+    const k = FX.scale;   // mismo tamaño general que los efectos de la hoja
+    const ring = this.add.circle(x, y, 20 * k).setStrokeStyle(2.5 * k, color, 0.9).setDepth(12);   // aro fino
     this.tweens.add({ targets: ring, scale: 3, alpha: 0, duration: 220, onComplete: () => ring.destroy() });
     for (let i = 0; i < count; i++) {
-      const a = Math.random() * Math.PI * 2, d = Phaser.Math.Between(60, 150);
-      const s = this.add.rectangle(x, y, Phaser.Math.Between(10, 22), 5, color).setDepth(12).setRotation(a);
+      const a = Math.random() * Math.PI * 2, d = Phaser.Math.Between(60, 150) * k;
+      const s = this.add.rectangle(x, y, Phaser.Math.Between(10, 22) * k, 5 * k, color).setDepth(12).setRotation(a);
       this.tweens.add({
         targets: s, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, alpha: 0, scaleX: 0.2,
         duration: Phaser.Math.Between(200, 320), ease: 'Cubic.out', onComplete: () => s.destroy(),

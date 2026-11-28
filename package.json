@@ -1,7 +1,7 @@
 {
   "name": "dk-fter",
   "private": true,
-  "version": "0.12.0",
+  "version": "0.13.0",
   "type": "module",
   "scripts": {
     "dev": "vite --open --host",
@@ -11,7 +11,8 @@
     "atlas": "node tools/build-atlas.mjs --sin-base",
     "recortar": "node tools/recortar.mjs",
     "acciones": "node tools/acciones.mjs",
-    "atlas:viejo": "node tools/build-atlas.mjs"
+    "atlas:viejo": "node tools/build-atlas.mjs",
+    "fx": "node tools/fx.mjs"
   },
   "dependencies": {
     "phaser": "3.90.0"

@@ -11,6 +11,7 @@ export default class BootScene extends Phaser.Scene {
 
     // Multiatlas generado con `npm run atlas`. Rutas relativas: sirven en dev, GitHub Pages y Capacitor.
     this.load.multiatlas('duki', 'assets/duki.json', 'assets/');
+    this.load.atlas('fx', 'assets/fx.webp', 'assets/fx.json');   // efectos (tools/fx.mjs)
     this.load.json('duki_anims', 'assets/duki_anims.json');  // pivote y cantidad de frames
   }
 

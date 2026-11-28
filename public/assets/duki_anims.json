@@ -9,6 +9,8 @@
   "festejo": 66,
   "frontal_arriba": 44,
   "giratoria_aire": 36,
+  "golpe_cara": 31,
+  "golpe_cuerpo": 15,
   "idle": 37,
   "jab": 12,
   "kick1": 25,

@@ -125,6 +125,18 @@ export default class Enemy {
   }
   get airborne() { return this.body.y < -10; }
 
+  // Saltarín: cuántos segundos faltan para que pase a 'd' del centro (caminando hasta jumpDist y después saltando)
+  timeToDist(d) {
+    const T = ENEMY.jumpTime;
+    if (this.state === 'jump') {
+      const d0 = Math.abs(this.jumpFrom - PLAYER_X);
+      return Math.max(0, ((1 - d / d0) / 2 - this.timer / T) * T);
+    }
+    const J = ENEMY.jumpDist;
+    const sp = this.speed * (this.dist() < ENEMY.rushDist ? ENEMY.rushMul : 1);   // el último tramo lo corre
+    return Math.max(0, (this.dist() - J) / sp) + Math.max(0, (1 - d / J) / 2) * T;
+  }
+
   // Si le pegan en el aire, cae al piso de su lado
   land() {
     if (!this.airborne) return;

@@ -118,7 +118,7 @@ export class Bystander extends Prop {
   }
 }
 
-// Botella del tirador: viaja casi recta hacia Duki girando hacia adelante; si la devolvés, vuelve derecha,
+// Botella (de cerveza) del tirador: viaja casi recta hacia Duki girando hacia adelante; si la devolvés, vuelve derecha,
 // un poco más rápido y girando menos, y le pega a él
 export class Bottle extends Prop {
   constructor(scene, from) {
@@ -129,15 +129,20 @@ export class Bottle extends Prop {
     this.side = from.side;
     this.state = 'fly';
     this.baseY = FLOOR_Y - 330 * from.type.scale;
-    this.root = scene.add.container(from.x - from.side * 60, this.baseY).setDepth(12);
+    this.root = scene.add.container(from.x - from.side * BOTTLE.throwFrom, this.baseY).setDepth(12);
     this.startDist = this.dist();
-    const g = scene.add.graphics();
-    g.fillStyle(0x2fa84f, 0.35).fillCircle(0, 0, 40);                 // brillo alrededor
-    g.fillStyle(0x2fa84f).fillRoundedRect(-14, -30, 28, 60, 8);       // vidrio verde
-    g.fillStyle(0x1d7a37).fillRect(-7, -48, 14, 20);                  // pico
-    g.fillStyle(0xd9f7e0, 0.7).fillRect(-8, -22, 6, 38);              // reflejo
-    g.lineStyle(3, 0x0b3d1c, 0.9).strokeRoundedRect(-14, -30, 28, 60, 8);
-    this.root.add(g);
+    if (scene.textures.get('fx')?.has('botella')) {
+      // botella de la hoja de efectos (~100 px de alto)
+      // marrón o verde, al azar
+      this.green = scene.textures.get('fx').has('botella_verde') && Math.random() < 0.5;
+      const img = scene.add.image(0, 0, 'fx', this.green ? 'botella_verde' : 'botella');
+      this.root.add(img.setScale(BOTTLE.size / img.height));
+    } else {
+      const g = scene.add.graphics();
+      g.fillStyle(0x2fa84f).fillRoundedRect(-14, -30, 28, 60, 8);       // vidrio verde
+      g.fillStyle(0x1d7a37).fillRect(-7, -48, 14, 20);                  // pico
+      this.root.add(g);
+    }
     this.shadow = scene.add.ellipse(this.root.x, FLOOR_Y, 70, 16, 0x000000, 0.4).setDepth(8.6);
   }
 
@@ -159,7 +164,7 @@ export class Bottle extends Prop {
       this.root.y = this.baseY + p * BOTTLE.drop;
       if (this.dist() <= BOTTLE.hitDist) this.scene.bottleHitsPlayer(this);
     } else {
-      this.root.rotation += BOTTLE.backSpin * dt * this.side;
+      this.root.rotation += this.backRate * dt * this.side;
       this.root.x += this.side * BOTTLE.backSpeed * dt;
       if (this.from.alive && this.dist() >= this.from.dist() - 30) this.scene.bottleHitsThrower(this);
       else if (this.dist() > W / 2 + 300) this.remove();
@@ -168,18 +173,18 @@ export class Bottle extends Prop {
 
   deflect() {
     this.state = 'back';
+    // de vuelta da un solo giro completo hasta llegar al tirador
+    const travel = Math.max(150, (this.from.alive ? this.from.dist() - 30 : W / 2) - this.dist());   // le pega a 30 px del centro del tirador
+    this.backRate = (Math.PI * 2) * BOTTLE.backSpeed / travel;
   }
 
   // Se rompe: vidrios para todos lados
   shatter() {
     const { x, y } = this.root;
-    for (let i = 0; i < 8; i++) {
-      const a = Math.random() * Math.PI * 2, d = R.Between(40, 120);
-      const s = this.scene.add.rectangle(x, y, R.Between(8, 18), 5, 0x5fd67e).setDepth(12).setRotation(a);
-      this.scene.tweens.add({
-        targets: s, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d + 40, alpha: 0, duration: 300, onComplete: () => s.destroy(),
-      });
-    }
+    // revienta: los vidrios salen rebotados (para atrás de hacia donde iba), arriba y abajo, y caen
+    const dir = this.state === 'fly' ? this.side : -this.side;
+    this.scene.shards(x, y, dir, 'esquirlas', 10, { tint: this.green ? 0x7fd65a : 0xe0902e });
+    this.scene.fx(x, y, 'destello', { scale: 0.22, dur: 160, spin: true });
     this.remove();
   }
 }

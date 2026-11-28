@@ -22,7 +22,8 @@ export const ANIM_LOOP = { idle: 24, walk: 24 };   // animaciones en loop y su f
 export const PLAYER = {
   scale: 1,
   lives: 3,
-  invulnAfterHit: 0.8,   // segundos de invulnerabilidad (y parpadeo) después de recibir un golpe
+  invulnAfterHit: 0.8,   // segundos de invulnerabilidad después de recibir un golpe
+  blinkTime: 0.4,        // segundos de parpadeo con transparencia al recibir un golpe (más corto que la invulnerabilidad)
   blinkPeriod: 0.09,     // duración de cada parpadeo (prendido + apagado)
   // attackRange (alcance máximo, px desde el centro) se calcula al cargar: patada más larga + paso + medio enemigo.
 };
@@ -81,8 +82,9 @@ export const STRIKES = {
   backfist:       { key: 'backfist',       type: 'punch', finisher: true, speed: 1.3, damage: 99, knockback: 300, step: 120 },   // gira y se mete: paso más largo (pega corto)
   patada_alta:    { key: 'patada_alta',    type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 340 },
   lateral_larga:  { key: 'lateral_larga',  type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 340 },
-  voladora:       { key: 'voladora',       type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 420 },
-  giratoria_aire: { key: 'giratoria_aire', type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 380, sweep: true },
+  voladora:       { key: 'voladora',       type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 420, heavyRecover: 0.8 },   // la caída del salto, más lenta
+  // el impacto en lo más alto del giro (cuadro 18), no cuando cae con la pierna más estirada (26, lo que mediría solo)
+  giratoria_aire: { key: 'giratoria_aire', type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 380, sweep: true, contactFrame: 18 },
   rodillazo:      { key: 'rodillazo',      type: 'kick',  contactTime: 0.1,  recoverSpeed: 1.4, damage: 2, knockback: 120 },
 };
 export const CHAINS = {
@@ -95,17 +97,31 @@ export const FINISHERS = {      // golpe pesado (cada HEAVY.every) y remate: uno
 };
 
 // Cuándo salen las acciones especiales (animaciones nuevas)
+// Efectos de la hoja de efectos (tools/fx.mjs): tamaño general de todos
+export const FX = {
+  scale: 0.72,
+};
+
 export const ACCIONES = {
+  turnClearDist: 700,     // tocar el otro lado sin enemigos (ni botellas ni fans) a menos de esto: solo se da vuelta
   longPunch: 70,          // enemigo hasta esto más lejos que punchFront: uno-dos con paso (en vez de patada)
   guardBreak: 'pina_baja',     // el golpe que termina de romper la guardia (pega por debajo del brazo)
   antiJump: 'frontal_arriba',  // contra el saltarín en el piso
   // interceptar al saltarín de frente en el aire: Duki salta y lo patea (golpe común, no remate)
-  antiAir: { key: 'voladora', strike: { finisher: false, contactTime: 0.16, recoverSpeed: 1.2, damage: 2, knockback: 200 } },
+  // Duki salta en el lugar; el saltarín no se congela: sigue su salto y la patada se acelera o se demora para que
+  // el pie llegue justo cuando pasa a meetDist del centro (entre minWindup y maxWindup s; si tocás temprano, Duki
+  // se queda agachado un poco más antes de saltar)
+  antiAir: { key: 'voladora', meetDist: 260, minWindup: 0.07, maxWindup: 0.55,
+    strike: { finisher: false, contactTime: 0.16, recoverSpeed: 0.8, damage: 2, knockback: 200, step: 0 } },   // la caída, más lenta
   power: 'giratoria_aire',     // el PODER
   escape: 'rodillazo',    // al zafar del agarre
   // festeja (jefe derrotado, oleada nueva) si no hay enemigos más cerca que clearDist: empieza 'delay' s después del
   // golpe (o cuando termina la cámara lenta), se ve completo y se queda 'hold' s en la pose final; después el cartel
   festejo: { clearDist: 700, delay: 0.45, hold: 0.8 },
+  // golpe recibido: animación según dónde le pegan (la botella, a la cara; el agarrador al no zafar, al cuerpo;
+  // un enemigo, al azar). Un toque la corta.
+  hurt: { cara: 'golpe_cara', cuerpo: 'golpe_cuerpo' },
+  hurtSpeed: 1.2,
   // remate de piña: uppercut a los más altos que Duki (escala >= tallScale: agarrador, duro, bruto, jefe), puño giratorio al resto
   punchByHeight: { tallScale: 1.1, tall: 'upper1', normal: 'backfist' },
 };
@@ -170,8 +186,8 @@ export const ENEMY = {
   jumpDist: 420,
   jumpTime: 0.7,
   jumpHeight: 420,
-  interceptFrom: 0.08,   // de frente en el aire se lo puede interceptar (patada hacia arriba) en este tramo del salto
-  interceptTo: 0.45,     // (fracción del salto; a la mitad pasa por arriba de Duki y ya no)
+  interceptFrom: 0,   // de frente en el aire se lo puede interceptar (patada hacia arriba) en este tramo del salto
+  interceptTo: 0.18,    // (fracción del salto; más tarde ya está casi encima: la patada no lo alcanzaría de frente)
 };
 
 // Anti-spam: errar seguido hace trastabillar a Duki (un error suelto no se castiga)
@@ -202,13 +218,14 @@ export const GRAB = {
 
 // Botellas del tirador: tocás su lado cuando viene y la devolvés (le pega a él)
 export const BOTTLE = {
-  speed: 620,            // casi en línea recta hacia Duki, girando hacia adelante
-  backSpeed: 870,        // devuelta: un poco más rápido, derecha y con menos giro
+  speed: 720,            // casi en línea recta hacia Duki, girando hacia adelante
+  backSpeed: 1000,       // devuelta: un poco más rápido, derecha y con un solo giro completo hasta el tirador
   drop: 70,              // cuánto baja en todo el viaje (de la mano del tirador al pecho de Duki)
-  spin: 11,              // rad/s de ida
-  backSpin: 5,           // rad/s de vuelta
-  deflectRange: 215,     // se devuelve de jab, solo cuando llega al alcance del puño (~0,22 s): antes es golpe al aire, después te pega
+  spin: 16,              // rad/s de ida
+  throwFrom: 120,        // sale de la mano, esto por delante del tirador
+  deflectRange: 215,     // se devuelve de jab, solo cuando llega al alcance del puño (~0,19 s): antes es golpe al aire, después te pega
   hitDist: 80,           // a esta distancia te pega
+  size: 88,              // alto de la botella en pantalla (px)
   damage: 3,
 };
 
@@ -346,7 +363,8 @@ export const CAMERA = {
   punchZoom: 0.035,   // zoom de impacto
   punchDecay: 0.35,   // por segundo
   hurtZoom: 0.12,
-  hurtShake: 0.024,   // intensidad del temblor al recibir un golpe
+  hurtShake: 0.015,   // intensidad del temblor al recibir un golpe
+  hurtShakeTime: 0.28, // duración del temblor (s)
   hurtDecay: 0.25,
   comboZoomPer: 0.0025,
   comboZoomMax: 0.08,

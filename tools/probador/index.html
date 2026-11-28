@@ -57,6 +57,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent2); 
   <button data-modo="patadas">Patadas</button>
   <button data-modo="mezcla">Mezcla</button>
   <button data-modo="saltos">Saltos</button>
+  <button data-modo="recibe">Recibe golpe</button>
   <button data-modo="una">Una sola</button>
   <select id="una" aria-label="Acción" hidden></select>
   <span class="sep"></span>
@@ -87,6 +88,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent2); 
     patadas: { alterna: ['lateral_corta', 'frontal_empuje'], pesados: ['giratoria_espalda', 'patada_alta', 'lateral_larga', 'frontal_arriba'] },
     mezcla:  { ciclo: ['jab', 'directo', 'pina_baja', 'frontal_empuje', 'uno_dos', 'giratoria_espalda'] },
     saltos:  { ciclo: ['voladora', 'giratoria_aire', 'rodillazo'] },
+    recibe:  { ciclo: ['golpe_cuerpo', 'golpe_cara'] },
     una:     {},
   };
 

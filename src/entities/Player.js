@@ -88,7 +88,12 @@ export default class Player {
     });
   }
 
-  hurt(invulnSeconds) {
+  hurt(invulnSeconds, anim, side) {
+    // Animación de golpe recibido (un toque la corta, como cualquier golpe)
+    if (anim && this.scene.anims.exists(anim)) {
+      if (side) this.face(side);
+      this.sprite.play({ key: anim, timeScale: ACCIONES.hurtSpeed });
+    }
     this.sprite.setTint(0xff5555);
     this.scene.time.delayedCall(140, () => this.sprite.clearTint());
     // Parpadeo rápido durante toda la invulnerabilidad
