@@ -44,13 +44,27 @@ export const COMBO = {
   enemySlack: 30,        // lo que el enemigo puede acercarse solo para que el golpe calce justo
   maxPushBack: 60,       // si está demasiado cerca para ese golpe, se lo corre hacia atrás hasta esto
   sweepExtra: 220,       // la patada giratoria también vuela a los que estén hasta esta distancia detrás del primero
+  // Remates en cámara lenta solo a veces (si no, cortan mucho el ritmo). El resto sale a velocidad normal.
+  slowChance: 0.3,       // probabilidad de cámara lenta en un remate...
+  slowMinGap: 5,         // ...si pasaron al menos estos segundos desde la última
+  slowMaxGap: 14,        // pasado este tiempo sin cámara lenta, el próximo remate la tiene seguro (el 1º de la partida también)
+};
+
+// Golpe pesado: cada 'every' golpes seguidos de la cadena sale un uppercut o una patada giratoria
+// a velocidad normal aunque no mate (más daño y más empujón). La giratoria también barre.
+export const HEAVY = {
+  every: 4,
+  contactTime: { punch: 0.12, kick: 0.15 },   // un poco más que los golpes comunes: son movimientos largos
+  recoverSpeed: 1.6,
+  damage: { punch: 2, kick: 3 },
 };
 
 // Golpes. contactFrame (frame de mayor extensión) y reach (px desde los pies hasta la punta)
 // se miden solos desde el atlas al cargar (BootScene). Se pueden forzar poniéndolos acá.
 //   contactTime: segundos desde el toque hasta el contacto. La animación se acelera para llegar
 //                (no se saltean frames) y después del contacto sigue a recoverSpeed.
-//   finisher: se reproduce completo a 'speed' mientras el mundo va en cámara lenta.
+//   finisher: uppercut/giratoria. Como remate en cámara lenta (slow) se reproduce completo a 'speed';
+//             si no, sale a velocidad normal con HEAVY.contactTime.
 export const STRIKES = {
   jab:     { key: 'jab',     type: 'punch', contactTime: 0.07, recoverSpeed: 1.4, damage: 1, knockback: 40 },
   cross:   { key: 'cross',   type: 'punch', contactTime: 0.07, recoverSpeed: 1.4, damage: 1, knockback: 60 },
@@ -72,10 +86,28 @@ export const FINISHERS = {
 // Barra de poder: se carga pegando y se dispara tocando izquierda y derecha a la vez
 // (en PC también con Espacio o flecha arriba). Vuela a todos los enemigos en pantalla.
 export const POWER = {
-  perHit: 0.035,         // carga por golpe que conecta (~28 golpes = llena)
-  perKill: 0.02,         // extra por enemigo derrotado
-  simulWindow: 0.14,     // segundos entre un lado y el otro para contar como "a la vez"
+  perHit: 0.018,         // carga por golpe que conecta (~55 golpes = llena)
+  perKill: 0.012,        // extra por enemigo derrotado
+  holdTime: 0.3,         // hay que mantener apretados los dos lados a la vez este tiempo (así no sale solo por tocar rápido)
   speed: 1.3,            // velocidad de la animación (patada giratoria completa en cámara lenta)
+};
+
+// Furia: cuando te acosan muchos enemigos, Duki se acelera unos segundos y deja una estela de fantasmas.
+export const RAGE = {
+  crowd: 6,              // enemigos en pantalla para que se active...
+  closeEach: 2,          // ...o al menos estos cerca de cada lado a la vez
+  closeDist: 480,        // "cerca": a menos de esta distancia del centro
+  duration: 4,           // segundos
+  extendPerKill: 0.25,   // cada muerte durante la furia la estira
+  maxDuration: 6,
+  cooldown: 12,          // segundos desde que termina hasta que se puede volver a activar
+  speed: 1.5,            // los golpes de Duki llegan antes y recupera más rápido
+  worldMul: 0.75,        // el resto del mundo un poco más lento: el contraste da la sensación de velocidad
+  zoom: 0.04,
+  ghostEvery: 0.035,     // cada cuánto queda un fantasma
+  ghostLife: 0.24,       // lo que tarda en desvanecerse
+  ghostAlpha: 0.55,
+  ghostTint: 0xff4a3a,
 };
 
 export const ENEMY = {
@@ -88,14 +120,25 @@ export const ENEMY = {
   rushDist: 560,         // desde esta distancia al centro, embisten (corren el último tramo)
   rushMul: 1.9,          // multiplicador de velocidad en la embestida
   halfWidth: 48,         // medio ancho del cuerpo (a escala 1): el frente es distancia - halfWidth
+  // Guardia (tipo con guard): el primer golpe solo rompe la guardia; queda abierta guardOpen segundos.
+  // Los golpes pesados, remates y el poder la rompen y pegan igual.
+  guardOpen: 0.9,
+  guardKnock: 30,
+  // Amague (tipo con feints): frena justo afuera del alcance y hace como que pega; si tocás, pegás al aire
+  feintMargin: 60,       // px más allá del alcance de Duki donde frena a amagar
+  feintTime: 0.34,
+  feintBack: 50,         // al terminar el amague da un saltito atrás
 };
 
 // hp: [mín, máx]. attackTime: lo que dura su golpe desde que arranca hasta que conecta.
 // unlockKills: a partir de cuántas muertes empiezan a aparecer.
+// feints: [mín, máx] amagues antes de pegar. guard: se cubre (ver ENEMY.guardOpen).
 export const ENEMY_TYPES = {
   normal: { hp: [2, 3], speed: 300, attackTime: 0.42, color: 0xd1495b, scale: 1.0,  score: 100, unlockKills: 0,  weight: 6 },
   runner: { hp: [2, 2], speed: 580, attackTime: 0.32, color: 0xf6ae2d, scale: 0.92, score: 150, unlockKills: 4,  weight: 3 },
   tough:  { hp: [5, 6], speed: 230, attackTime: 0.46, color: 0x8e6bd1, scale: 1.12, score: 300, unlockKills: 10, weight: 2 },
+  feint:  { hp: [2, 3], speed: 340, attackTime: 0.36, color: 0xe86fd0, scale: 0.96, score: 200, unlockKills: 6,  weight: 2, feints: [1, 2] },
+  guard:  { hp: [3, 4], speed: 260, attackTime: 0.44, color: 0x3fa34d, scale: 1.05, score: 250, unlockKills: 8,  weight: 2, guard: true },
   brute:  { hp: [8, 9], speed: 200, attackTime: 0.5,  color: 0x2e86ab, scale: 1.25, score: 500, unlockKills: 22, weight: 1.5 },
 };
 

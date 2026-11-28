@@ -6,7 +6,8 @@ import UIScene from './scenes/UIScene.js';
 import { sound } from './systems/Audio.js';
 
 const game = new Phaser.Game({
-  type: Phaser.AUTO,
+  // ?canvas fuerza el render por Canvas (sirve para probar con el navegador oculto, sin WebGL)
+  type: new URLSearchParams(location.search).has('canvas') ? Phaser.CANVAS : Phaser.AUTO,
   parent: 'game',
   width: W,
   height: H,

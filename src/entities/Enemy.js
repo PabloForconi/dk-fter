@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { W, FLOOR_Y, PLAYER_X, ENEMY } from '../config.js';
+import { W, FLOOR_Y, PLAYER_X, PLAYER, ENEMY } from '../config.js';
 
 // Enemigo placeholder: silueta armada con formas, color según el tipo.
 // Se dibuja mirando a la derecha (+x) con los pies en (0, 0) y se espeja según el lado.
@@ -26,6 +26,9 @@ export default class Enemy {
     this.state = 'approach';
     this.timer = 0;
     this.t = Math.random() * 10;
+    this.feintsLeft = type.feints ? Phaser.Math.Between(type.feints[0], type.feints[1]) : 0;
+    this.guardUp = !!type.guard;
+    this.guardTimer = 0;
 
     const x = side < 0 ? -ENEMY.spawnOffset : W + ENEMY.spawnOffset;
     this.root = scene.add.container(x, FLOOR_Y).setDepth(9);
@@ -46,7 +49,16 @@ export default class Enemy {
     this.arm.add(armG);
     this.arm.rotation = GUARD_ARM;
 
-    this.body.add([g, this.arm, this.flash]);
+    // Guardia: antebrazo levantado delante de la cara
+    this.guardG = scene.add.graphics();
+    if (type.guard) {
+      this.guardG.fillStyle(type.color).fillRoundedRect(34, -400, 26, 110, 10);
+      this.guardG.fillStyle(SKIN).fillCircle(47, -404, 17);
+      this.guardG.lineStyle(4, 0xffffff, 0.5).strokeRoundedRect(34, -400, 26, 110, 10);
+    }
+    this.guardG.setVisible(this.guardUp);
+
+    this.body.add([g, this.arm, this.guardG, this.flash]);
     this.pips = scene.add.graphics();
     this.pips.y = -440 * type.scale;
     this.root.add([this.shadow, this.body, this.pips]);
@@ -86,6 +98,8 @@ export default class Enemy {
     tw.add({ targets: this.root, x: this.root.x - this.side * towardPlayer, duration, ease: 'Quad.out' });
   }
   isAttacking() { return this.state === 'attack'; }
+  // Mientras pega baja la guardia: interrumpirlo en ese momento le entra
+  get guarding() { return this.guardUp && this.state !== 'attack' && this.alive; }
 
   // stopDist: dónde frena (hacen fila); isFront: solo el primero de la fila pega
   update(dt, stopDist, isFront, frozen) {
@@ -94,9 +108,21 @@ export default class Enemy {
     // locked: un golpe de Duki ya salió hacia él y todavía no llegó al frame de contacto
     if (frozen || this.locked) return;
 
+    // La guardia rota vuelve a subir sola
+    if (this.type.guard && !this.guardUp) {
+      this.guardTimer -= dt;
+      if (this.guardTimer <= 0 && this.state !== 'hurt') { this.guardUp = true; this.guardG.setVisible(true); }
+    }
+
     switch (this.state) {
       case 'approach': {
         const d = this.dist();
+        // Amague: frena justo afuera del alcance y hace como que pega
+        if (isFront && this.feintsLeft > 0 && d <= PLAYER.attackRange + ENEMY.feintMargin) {
+          this.state = 'feint';
+          this.timer = 0;
+          break;
+        }
         if (d > stopDist + 0.5) {
           // Embestida: el último tramo lo hacen corriendo (solo el primero de la fila)
           const rush = isFront && d < ENEMY.rushDist ? ENEMY.rushMul : 1;
@@ -135,6 +161,24 @@ export default class Enemy {
         }
         break;
       }
+      case 'feint': {
+        this.timer += dt;
+        const p = Math.min(1, this.timer / ENEMY.feintTime);
+        // Misma carga que un golpe de verdad, con un pisotón hacia adelante, y vuelve
+        const q = p < 0.5 ? Phaser.Math.Easing.Quadratic.Out(p / 0.5) : 1 - Phaser.Math.Easing.Quadratic.In((p - 0.5) / 0.5);
+        this.arm.rotation = lerp(GUARD_ARM, -0.45, q);
+        this.arm.x = 14 - 22 * q;
+        this.setLean(-7 * q);
+        this.body.x = 18 * q * this.facing;
+        if (p >= 1) {
+          this.feintsLeft--;
+          this.body.x = 0;
+          this.resetPose();
+          this.pushBack(ENEMY.feintBack, 140);
+          this.toApproach();
+        }
+        break;
+      }
       case 'recover':
         this.timer += dt;
         if (this.timer >= ENEMY.recoverTime) this.toApproach();
@@ -170,6 +214,25 @@ export default class Enemy {
     const tw = this.scene.tweens;
     tw.killTweensOf(this.root);
     tw.add({ targets: this.root, x: this.root.x + this.side * dist, duration, ease: 'Cubic.out' });
+  }
+
+  // Golpe común contra la guardia: no hace daño, la rompe y lo hace trastabillar
+  block() {
+    this.locked = false;
+    this.guardUp = false;
+    this.guardTimer = ENEMY.guardOpen;
+    this.guardG.setVisible(false);
+    this.state = 'hurt';
+    this.timer = 0;
+    this.resetPose();
+    this.setLean(-6);
+    this.pushBack(ENEMY.guardKnock, 100);
+  }
+
+  breakGuard() {
+    this.guardUp = false;
+    this.guardTimer = ENEMY.guardOpen;
+    this.guardG.setVisible(false);
   }
 
   // Devuelve true si lo mató. knockback viene limitado para que no salga del alcance.

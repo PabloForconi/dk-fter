@@ -1,4 +1,5 @@
-import { FLOOR_Y, PLAYER_X, PLAYER, PIVOT_FALLBACK, ANIM_FPS } from '../config.js';
+import Phaser from 'phaser';
+import { FLOOR_Y, PLAYER_X, PLAYER, PIVOT_FALLBACK, ANIM_FPS, RAGE } from '../config.js';
 
 // Duki: siempre en el centro, salvo el paso corto para alcanzar a un enemigo.
 export default class Player {
@@ -23,11 +24,11 @@ export default class Player {
   }
 
   // Golpe normal: la animación completa, acelerada para llegar al contacto en 'windup' segundos.
-  // Después del contacto (afterContact) sigue a recoverSpeed. Remate: completo a strike.speed.
+  // Después del contacto (afterContact) sigue a recoverSpeed. Remate en cámara lenta (slow): completo a strike.speed.
   // Cada toque reinicia la animación: el input nunca espera a que termine el golpe anterior.
   strike(strike, windup) {
-    const speed = strike.finisher ? strike.speed : strike.contactFrame / (ANIM_FPS * windup);
-    this.recoverSpeed = strike.finisher ? strike.speed : strike.recoverSpeed;
+    const speed = strike.slow ? strike.speed : strike.contactFrame / (ANIM_FPS * windup);
+    this.recoverSpeed = strike.slow ? strike.speed : strike.recoverSpeed;
     this.sprite.play({ key: strike.key, timeScale: speed });
   }
 
@@ -49,6 +50,15 @@ export default class Player {
 
   update() {
     this.shadow.x = this.sprite.x;
+  }
+
+  // Furia: copia del cuadro actual, roja y transparente, que se desvanece (estela de velocidad)
+  ghost() {
+    const s = this.sprite;
+    const g = this.scene.add.image(s.x, s.y, s.texture.key, s.frame.name)
+      .setOrigin(s.originX, s.originY).setFlipX(s.flipX).setScale(s.scaleX, s.scaleY)
+      .setDepth(9.8).setTint(RAGE.ghostTint).setAlpha(RAGE.ghostAlpha).setBlendMode(Phaser.BlendModes.ADD);
+    this.scene.tweens.add({ targets: g, alpha: 0, duration: RAGE.ghostLife * 1000, onComplete: () => g.destroy() });
   }
 
   hurt(invulnSeconds) {

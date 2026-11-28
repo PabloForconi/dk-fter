@@ -209,13 +209,38 @@ class Sound {
 
   // 'normal' · 'slow' (cámara lenta) · 'muffled' (game over)
   setMusicState(state) {
+    this.state = state;
     if (!this.ctx) return;
     const now = this.ctx.currentTime, f = this.musicFilter.frequency;
     f.cancelScheduledValues(now);
     f.setValueAtTime(f.value, now);
     if (state === 'slow') { this.tempo = 0.5; this.pitch = 0.75; f.exponentialRampToValueAtTime(700, now + 0.25); }
     else if (state === 'muffled') { this.tempo = 1; this.pitch = 1; f.exponentialRampToValueAtTime(450, now + 0.6); }
-    else { this.tempo = 1; this.pitch = 1; f.exponentialRampToValueAtTime(20000, now + 0.35); }
+    else {
+      // En furia la música va un poco más rápida y aguda
+      this.tempo = this.rageOn ? 1.12 : 1; this.pitch = this.rageOn ? 1.06 : 1;
+      f.exponentialRampToValueAtTime(20000, now + 0.35);
+    }
+  }
+
+  rage(on) {
+    this.rageOn = on;
+    if (!this.ctx) return;
+    if (this.state === 'normal') this.setMusicState('normal');
+    if (!on) return;
+    const t = this.ctx.currentTime, b = this.sfxBus;
+    this.tone('sawtooth', 80, t, 0.5, 0.3, b, 400, 0.45);
+    this.tone('sine', 160, t, 0.35, 0.8, b, 40, 0.25);
+    this.hiss(t, 0.4, 0.4, b, 'bandpass', 600, 1.5, 4000);
+  }
+
+  // Golpe contra la guardia: seco y metálico
+  block() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, b = this.sfxBus;
+    this.tone('square', 620, t, 0.08, 0.25, b, 380, 0.06);
+    this.tone('triangle', 1240, t, 0.12, 0.15, b);
+    this.hiss(t, 0.05, 0.4, b, 'highpass', 2500);
   }
 
   // ---------- Efectos ----------
@@ -260,7 +285,7 @@ class Sound {
   endSlowmo() {
     if (!this.ctx) return;
     clearTimeout(this.slowTimer);
-    if (this.tempo === 1) return;
+    if (this.state !== 'slow') return;
     this.tone('sine', 80, this.ctx.currentTime, 0.35, 0.18, this.sfxBus, 600, 0.3);
     this.setMusicState('normal');
   }

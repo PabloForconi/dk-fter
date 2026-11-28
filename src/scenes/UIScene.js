@@ -27,7 +27,7 @@ export default class UIScene extends Phaser.Scene {
     this.powerBg = this.add.rectangle(W / 2, 46, BAR_W + 10, 30, 0x0b0d14, 0.85).setStrokeStyle(3, 0x48506e);
     this.powerFill = this.add.rectangle(W / 2 - BAR_W / 2, 46, BAR_W, 20, 0xffd166).setOrigin(0, 0.5).setScale(0, 1);
     this.powerLabel = txt(W / 2, 46, 'PODER', 20, '#ffffff', { strokeThickness: 5 }).setOrigin(0.5);
-    this.powerHint = txt(W / 2, 92, '¡TOCÁ LOS DOS LADOS A LA VEZ!', 30, '#ffd166').setOrigin(0.5, 0).setVisible(false);
+    this.powerHint = txt(W / 2, 92, '¡MANTENÉ APRETADOS LOS DOS LADOS!', 30, '#ffd166').setOrigin(0.5, 0).setVisible(false);
     this.tweens.add({ targets: this.powerHint, alpha: 0.4, duration: 300, yoyo: true, repeat: -1 });
 
     this.comboText = txt(W / 2, 136, '', 60, '#ffd166').setOrigin(0.5, 0);
@@ -38,6 +38,16 @@ export default class UIScene extends Phaser.Scene {
       txt(SIDE + 30, H - 90, '◀', 60, '#ffffff').setOrigin(0.5).setAlpha(0.18),
       txt(W - SIDE - 30, H - 90, '▶', 60, '#ffffff').setOrigin(0.5).setAlpha(0.18),
     ]);
+
+    // Furia: bordes rojos que laten
+    const edge = this.add.graphics().setDepth(3).setVisible(false);
+    const R = 0xff2a1a, EW = 240;
+    edge.fillGradientStyle(R, R, R, R, 0.6, 0, 0.6, 0).fillRect(0, 0, EW, H);
+    edge.fillGradientStyle(R, R, R, R, 0, 0.6, 0, 0.6).fillRect(W - EW, 0, EW, H);
+    edge.fillGradientStyle(R, R, R, R, 0.45, 0.45, 0, 0).fillRect(0, 0, W, 160);
+    edge.fillGradientStyle(R, R, R, R, 0, 0, 0.45, 0.45).fillRect(0, H - 160, W, 160);
+    this.rageEdge = edge;
+    this.rageText = txt(W / 2, H / 2 - 120, '¡FURIA!', 170, '#ff3c2a', { strokeThickness: 18 }).setOrigin(0.5).setDepth(9).setVisible(false);
 
     this.hurtFlash = this.add.rectangle(W / 2, H / 2, W, H, 0xff1030, 0).setDepth(5);
     this.whiteFlash = this.add.rectangle(W / 2, H / 2, W, H, 0xffffff, 0).setDepth(5);
@@ -66,7 +76,7 @@ export default class UIScene extends Phaser.Scene {
 
     const handlers = {
       hud: this.onHud, mode: this.onMode, hurt: this.onHurt, finisher: this.onFinisher,
-      powerReady: this.onPowerReady, powerBlast: this.onPowerBlast, muted: this.onMuted,
+      powerReady: this.onPowerReady, powerBlast: this.onPowerBlast, muted: this.onMuted, rage: this.onRage,
     };
     const ev = this.game.events;
     for (const [name, fn] of Object.entries(handlers)) ev.on(name, fn, this);
@@ -111,6 +121,22 @@ export default class UIScene extends Phaser.Scene {
     this.tweens.add({ targets: this.whiteFlash, fillAlpha: 0, duration: 450 });
   }
 
+  onRage(on) {
+    const e = this.rageEdge, f = this.rageText;
+    this.tweens.killTweensOf(e);
+    if (!on) {
+      if (e.visible) this.tweens.add({ targets: e, alpha: 0, duration: 400, onComplete: () => e.setVisible(false) });
+      return;
+    }
+    e.setVisible(true).setAlpha(0);
+    this.tweens.add({ targets: e, alpha: 1, duration: 150 });
+    this.tweens.add({ targets: e, alpha: 0.45, delay: 150, duration: 220, yoyo: true, repeat: -1 });
+    this.tweens.killTweensOf(f);
+    f.setVisible(true).setAlpha(0).setScale(2.2);
+    this.tweens.add({ targets: f, alpha: 1, scale: 1, duration: 200, ease: 'Back.out' });
+    this.tweens.add({ targets: f, alpha: 0, scale: 1.3, delay: 600, duration: 250, ease: 'Quad.in', onComplete: () => f.setVisible(false) });
+  }
+
   onMuted(muted) {
     this.muteText.setText(muted ? 'SIN SONIDO (M)' : 'SONIDO (M)');
   }
@@ -146,7 +172,7 @@ export default class UIScene extends Phaser.Scene {
         'TOCÁ IZQUIERDA O DERECHA PARA PEGAR\n' +
         'CERCA: PIÑA  ·  LEJOS: PATADA\n' +
         'ENCADENÁ GOLPES PARA REMATAR\n' +
-        'PODER LLENO: TOCÁ LOS DOS LADOS');
+        'PODER LLENO: MANTENÉ LOS DOS LADOS');
       this.cta.setText('TOCÁ PARA EMPEZAR');
       this.pcHint.setVisible(true);
     } else if (mode === 'over') {
@@ -213,6 +239,7 @@ export default class UIScene extends Phaser.Scene {
     const g = this.gameScene;
     this.debugText.setText(
       `fps ${Math.round(this.game.loop.actualFps)}  ·  enemigos ${g.enemies.length}  ·  muertes ${g.kills}  ·  ancho ${W}\n` +
-      `intervalo ${g.spawnInterval().toFixed(2)}s  ·  vel x${g.mods().speedMul.toFixed(2)}  ·  ataque x${g.mods().attackMul.toFixed(2)}`);
+      `intervalo ${g.spawnInterval().toFixed(2)}s  ·  vel x${g.mods().speedMul.toFixed(2)}  ·  ataque x${g.mods().attackMul.toFixed(2)}` +
+      `  ·  furia ${g.rage ? (g.rageUntil - g.now()).toFixed(1) + 's' : 'lista en ' + Math.max(0, g.rageReadyAt - g.now()).toFixed(1) + 's'}`);
   }
 }

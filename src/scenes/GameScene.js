@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import {
-  W, H, FLOOR_Y, PLAYER_X, PLAYER, COMBO, STRIKES, CHAINS, FINISHERS, ENEMY, ENEMY_TYPES, DIFFICULTY, SCORE, CAMERA, POWER,
+  W, H, FLOOR_Y, PLAYER_X, PLAYER, COMBO, STRIKES, CHAINS, FINISHERS, ENEMY, ENEMY_TYPES, DIFFICULTY, SCORE, CAMERA, POWER, HEAVY, RAGE,
 } from '../config.js';
 import { sound } from '../systems/Audio.js';
 import { createBackground } from '../systems/Background.js';
@@ -28,13 +28,26 @@ export default class GameScene extends Phaser.Scene {
     this.mode = 'ready';
     this.resetRun();
 
-    // Toque: mitad izquierda o derecha de la pantalla
+    // Toque: mitad izquierda o derecha de la pantalla. Se recuerda qué lados están apretados
+    // (dedos y teclas) para el poder, que se dispara manteniendo los dos lados a la vez.
+    this.held = new Map();                    // id de dedo -> lado
+    this.keysHeld = { '-1': false, '1': false };
+    this.bothSince = null;
     this.input.addPointer(2);
-    this.input.on('pointerdown', (p) => this.onInput(p.x < W / 2 ? -1 : 1));
+    this.input.on('pointerdown', (p) => {
+      const side = p.x < W / 2 ? -1 : 1;
+      this.held.set(p.id, side);
+      this.onInput(side);
+    });
+    const release = (p) => this.held.delete(p.id);
+    this.input.on('pointerup', release);
+    this.input.on('pointerupoutside', release);
+    const keySide = (code) => (code === 'ArrowLeft' || code === 'KeyA' ? -1 : code === 'ArrowRight' || code === 'KeyD' ? 1 : 0);
+    this.input.keyboard.on('keyup', (e) => { const s = keySide(e.code); if (s) this.keysHeld[s] = false; });
     this.input.keyboard.on('keydown', (e) => {
       if (e.repeat) return;
-      if (e.code === 'ArrowLeft' || e.code === 'KeyA') this.onInput(-1);
-      else if (e.code === 'ArrowRight' || e.code === 'KeyD') this.onInput(1);
+      const s = keySide(e.code);
+      if (s) { this.keysHeld[s] = true; this.onInput(s); }
       else if (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowUp' || e.code === 'KeyW') {
         if (this.mode === 'playing') this.tryPower();
         else this.onInput(0);
@@ -58,15 +71,22 @@ export default class GameScene extends Phaser.Scene {
     this.chainIdx = -1;
     this.power = 0;           // barra de poder, 0..1
     this.powerAt = null;      // momento del impacto del poder
-    this.lastSideAt = { '-1': -9, '1': -9 };
     this.invulnUntil = 0;
     this.freezeUntil = 0;
     this.spawnTimer = 0.8;
     this.alt = { punch: -1, kick: -1 };  // alternancia de variantes por tipo
     this.pending = null;      // golpe en vuelo: { target, strike, at, stepped }
     this.slowUntil = 0;       // cámara lenta de remate (dura toda la animación del remate)
+    this.lastSlowAt = -99;    // última cámara lenta (remate o poder)
     this.powerCam = null;
     this.finisherActive = false;
+    this.rage = false;
+    this.rageUntil = 0;
+    this.rageStart = 0;
+    this.rageReadyAt = 0;
+    this.nextGhostAt = 0;
+    sound.rage(false);
+    this.game.events.emit('rage', false);
     this.player.reset();
     this.emitHud();
   }
@@ -86,9 +106,6 @@ export default class GameScene extends Phaser.Scene {
     }
     if (this.mode !== 'playing' || side === 0) return;
 
-    // Izquierda y derecha casi a la vez: dispara el poder (si la barra está llena)
-    this.lastSideAt[side] = t;
-    if (t - this.lastSideAt[-side] <= POWER.simulWindow && this.tryPower()) return;
     if (this.finisherActive) return;
 
     // Si el golpe anterior todavía no llegó al contacto, se resuelve ya
@@ -100,7 +117,7 @@ export default class GameScene extends Phaser.Scene {
 
     const target = this.findTarget(side);
     if (!target) {
-      this.player.strike(STRIKES.jab, STRIKES.jab.contactTime);
+      this.player.strike(STRIKES.jab, STRIKES.jab.contactTime / (this.rage ? RAGE.speed : 1));
       sound.swing('punch');
       this.whiff();
       this.emitHud();
@@ -113,12 +130,28 @@ export default class GameScene extends Phaser.Scene {
     this.chainLast = t;
     let strike = STRIKES[CHAINS[type][this.alt[type] = (this.alt[type] + 1) % CHAINS[type].length]];
 
-    const willKill = target.hp - strike.damage <= 0;
+    const pick = () => STRIKES[Phaser.Utils.Array.GetRandom(FINISHERS[type])];
+    const fast = (s, extra) => ({
+      ...s, contactTime: HEAVY.contactTime[type], recoverSpeed: HEAVY.recoverSpeed, ...extra,
+    });
+    // Contra la guardia el golpe común no hace daño (los pesados y remates sí)
+    const willKill = !target.guarding && target.hp - strike.damage <= 0;
     if (willKill && this.chainIdx + 1 >= COMBO.finisherFrom) {
-      strike = STRIKES[Phaser.Utils.Array.GetRandom(FINISHERS[type])];
+      // Remate: en cámara lenta solo a veces; si no, el mismo golpe a velocidad normal
+      const gap = t - this.lastSlowAt;
+      const slow = gap >= COMBO.slowMaxGap || (gap >= COMBO.slowMinGap && Math.random() < COMBO.slowChance);
+      strike = slow ? { ...pick(), slow: true } : fast(pick());
+    } else if ((this.chainIdx + 1) % HEAVY.every === 0) {
+      // Golpe pesado de la cadena: uppercut o giratoria sin cámara lenta, aunque no mate
+      strike = fast(pick(), { finisher: false, heavy: true, damage: HEAVY.damage[type] });
     }
 
-    const windup = strike.finisher ? strike.contactFrame / (24 * strike.speed) : strike.contactTime;
+    let windup = strike.slow ? strike.contactFrame / (24 * strike.speed) : strike.contactTime;
+    // Furia: los golpes llegan antes y recupera más rápido (los remates en cámara lenta no cambian)
+    if (this.rage && !strike.slow) {
+      windup /= RAGE.speed;
+      strike = { ...strike, recoverSpeed: strike.recoverSpeed * RAGE.speed };
+    }
 
     // Que el puño o el pie calce justo en el frente del enemigo:
     // primero Duki da un paso corto, y lo que falte (o sobre) lo absorbe el enemigo.
@@ -134,11 +167,12 @@ export default class GameScene extends Phaser.Scene {
     target.locked = true;
     this.pending = { target, strike, at: t + windup, stepped: step > 1 };
 
-    if (strike.finisher) {
+    if (strike.slow) {
       // El remate se ve completo; mientras dura, el mundo va lento y no te pueden pegar
       const total = strike.frameCount / (24 * strike.speed);
       this.finisherActive = true;
       this.slowUntil = t + total;
+      this.lastSlowAt = t;
       this.invulnUntil = Math.max(this.invulnUntil, t + total + 0.3);
       this.startSlowCam(side);
       this.game.events.emit('finisher', total);
@@ -193,7 +227,7 @@ export default class GameScene extends Phaser.Scene {
     const t = this.now();
     if (this.pending) this.resolveHit();
     this.power = 0;
-    const strike = { ...STRIKES.kickfin, speed: POWER.speed };
+    const strike = { ...STRIKES.kickfin, speed: POWER.speed, slow: true };
     const windup = strike.contactFrame / (24 * strike.speed);
     const total = strike.frameCount / (24 * strike.speed);
     this.player.returnHome(0);
@@ -202,6 +236,7 @@ export default class GameScene extends Phaser.Scene {
     this.powerAt = t + windup;
     this.finisherActive = true;
     this.slowUntil = t + total;
+    this.lastSlowAt = t;
     this.invulnUntil = Math.max(this.invulnUntil, t + total + 0.3);
     this.camSide = 0;
     this.startSlowCam(0);
@@ -249,7 +284,7 @@ export default class GameScene extends Phaser.Scene {
     const { target, strike, stepped } = this.pending;
     this.pending = null;
     this.player.afterContact();
-    if (stepped) this.player.returnHome(strike.finisher ? 400 : 90);
+    if (stepped) this.player.returnHome(strike.slow ? 400 : 90);
     if (!target.alive) return;
 
     // La patada giratoria se lleva a todos los que estén pegados detrás del primero
@@ -261,10 +296,11 @@ export default class GameScene extends Phaser.Scene {
     }
     victims.forEach((v, i) => this.hitEnemy(v, strike, i));
 
-    const heavy = strike.type === 'kick' || strike.finisher;
-    this.freezeUntil = this.now() + CAMERA.hitstop * (heavy ? 1.6 : 1);
-    this.camPunch = CAMERA.punchZoom * (strike.finisher ? 3 : heavy ? 1.6 : 1);
-    if (strike.finisher) this.cameras.main.shake(220, 0.01);
+    const big = strike.finisher || strike.heavy;
+    const heavy = strike.type === 'kick' || big;
+    this.freezeUntil = this.now() + CAMERA.hitstop * (big ? 2 : heavy ? 1.6 : 1);
+    this.camPunch = CAMERA.punchZoom * (strike.slow ? 3 : big ? 2.2 : heavy ? 1.6 : 1);
+    if (big) this.cameras.main.shake(strike.slow ? 220 : 160, strike.heavy ? 0.007 : 0.01);
     else if (heavy) this.cameras.main.shake(90, 0.004);
     if (strike.finisher) this.popup(PLAYER_X, FLOOR_Y - 520, victims.length > 1 ? '¡REMATE x' + victims.length + '!' : '¡REMATE!', '#ff7aa8', 64);
     this.emitHud();
@@ -272,26 +308,41 @@ export default class GameScene extends Phaser.Scene {
 
   hitEnemy(target, strike, order) {
     target.locked = false;
+    const hx = target.x - target.side * 40;
+    const hy = FLOOR_Y - (strike.type === 'kick' ? 230 : 290) * target.type.scale;
+    const big = strike.finisher || strike.heavy || strike.power;
+    if (target.guarding) {
+      if (!big) {
+        // Golpe común contra la guardia: no hace daño pero la rompe (la cadena sigue)
+        target.block();
+        this.combo++;
+        this.maxCombo = Math.max(this.maxCombo, this.combo);
+        this.addPower(POWER.perHit * 0.5);
+        sound.block();
+        this.sparks(hx, hy, 0x7fd7ff, 10);
+        this.popup(target.x, hy - 110, '¡GUARDIA!', '#7fd7ff', 36);
+        return;
+      }
+      target.breakGuard();
+    }
     this.combo++;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
     const mult = this.mult();
     this.score += SCORE.hit * mult;
 
-    const hx = target.x - target.side * 40;
-    const hy = FLOOR_Y - (strike.type === 'kick' ? 230 : 290) * target.type.scale;
     // Que el empujón no lo saque del alcance (si no, el próximo toque pega al aire)
     const kb = Math.max(0, Math.min(strike.knockback, PLAYER.attackRange - 30 - target.dist()));
     const killed = target.takeHit(strike, kb);
-    sound.hit(strike.type, killed, strike.finisher);
+    sound.hit(strike.type, killed, strike.finisher || strike.heavy);
     this.addPower(POWER.perHit + (killed ? POWER.perKill : 0));
     if (killed) {
       this.kills++;
+      if (this.rage) this.rageUntil = Math.min(this.rageStart + RAGE.maxDuration, this.rageUntil + RAGE.extendPerKill);
       this.score += target.type.score * mult;
       this.enemies = this.enemies.filter((e) => e !== target);
       this.time.delayedCall(order * 60, () => this.popup(target.x, hy - 120, '+' + target.type.score * mult, '#ffd166', 46));
     }
-    const heavy = strike.type === 'kick' || strike.finisher;
-    this.sparks(hx, hy, heavy ? 0xffd166 : 0xffffff, strike.finisher ? 24 : heavy ? 14 : 8);
+    this.sparks(hx, hy, big || strike.type === 'kick' ? 0xffd166 : 0xffffff, strike.finisher ? 24 : big ? 18 : strike.type === 'kick' ? 14 : 8);
   }
 
   // Golpe al aire: sin castigo de tiempo; solo se corta el combo (si no, spamear sería lo mejor)
@@ -324,6 +375,7 @@ export default class GameScene extends Phaser.Scene {
 
   gameOver() {
     this.overAt = this.now();
+    if (this.rage) this.endRage(this.overAt);
     this.newBest = this.score > this.best;
     if (this.newBest) {
       this.best = this.score;
@@ -331,6 +383,54 @@ export default class GameScene extends Phaser.Scene {
     }
     sound.gameOver();
     this.setMode('over');
+  }
+
+  // --- Furia ---
+
+  // Se activa sola cuando te acosan: muchos enemigos en pantalla o varios cerca de los dos lados
+  updateRage(t) {
+    if (this.rage) {
+      if (t >= this.rageUntil) this.endRage(t);
+      else if (t >= this.nextGhostAt) { this.player.ghost(); this.nextGhostAt = t + RAGE.ghostEvery; }
+      return;
+    }
+    if (this.mode !== 'playing' || this.finisherActive || t < this.rageReadyAt) return;
+    const alive = this.enemies.filter((e) => e.alive);
+    const onScreen = alive.filter((e) => e.dist() < W / 2 / this.cameras.main.zoom).length;
+    const close = (side) => alive.filter((e) => e.side === side && e.dist() < RAGE.closeDist).length;
+    if (onScreen >= RAGE.crowd || (close(-1) >= RAGE.closeEach && close(1) >= RAGE.closeEach)) this.startRage(t);
+  }
+
+  startRage(t) {
+    this.rage = true;
+    this.rageStart = t;
+    this.rageUntil = t + RAGE.duration;
+    this.nextGhostAt = t;
+    sound.rage(true);
+    this.game.events.emit('rage', true);
+  }
+
+  endRage(t) {
+    this.rage = false;
+    this.rageReadyAt = t + RAGE.cooldown;
+    sound.rage(false);
+    this.game.events.emit('rage', false);
+  }
+
+  isHeld(side) {
+    if (this.keysHeld[side]) return true;
+    for (const s of this.held.values()) if (s === side) return true;
+    return false;
+  }
+
+  // Poder: mantener apretados los dos lados a la vez POWER.holdTime segundos
+  updatePowerHold(t) {
+    if (this.mode !== 'playing' || !this.isHeld(-1) || !this.isHeld(1)) { this.bothSince = null; return; }
+    if (this.bothSince === null) this.bothSince = t;
+    else if (this.bothSince !== Infinity && t - this.bothSince >= POWER.holdTime) {
+      this.bothSince = Infinity;   // una sola vez por apretada
+      this.tryPower();
+    }
   }
 
   // --- Aparición de enemigos y dificultad ---
@@ -381,9 +481,12 @@ export default class GameScene extends Phaser.Scene {
     if (this.powerAt !== null && t >= this.powerAt) this.powerBlast();
     if (this.mode === 'intro' && t - this.introStart >= CAMERA.introTime) this.setMode('playing');
 
-    // Durante un remate el resto del mundo va en cámara lenta
+    this.updatePowerHold(t);
+    this.updateRage(t);
+
+    // Durante un remate el resto del mundo va en cámara lenta (y en furia, un poco más lento)
     const slow = t < this.slowUntil;
-    const worldDt = slow ? dt * COMBO.slowmo : dt;
+    const worldDt = (slow ? dt * COMBO.slowmo : dt) * (this.rage ? RAGE.worldMul : 1);
 
     if (this.mode === 'playing') this.updateSpawner(worldDt);
 
@@ -413,7 +516,8 @@ export default class GameScene extends Phaser.Scene {
     const comboZoom = Math.min(CAMERA.comboZoomMax, this.combo * CAMERA.comboZoomPer);
     const target = CAMERA.baseZoom + comboZoom
       + (this.mode === 'over' ? CAMERA.gameOverZoom : 0)
-      + (slowCam ? this.slowZoom : 0);
+      + (slowCam ? this.slowZoom : 0)
+      + (this.rage ? RAGE.zoom : 0);
     if (this.powerCam) {
       this.baseZoom = this.powerZoom(t);
     } else if (this.mode === 'ready') {
