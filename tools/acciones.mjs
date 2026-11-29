@@ -12,7 +12,7 @@ const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const cortes = opt('cortes');
 if (!cortes) { console.log('Uso: node tools/acciones.mjs --cortes CARPETA'); process.exit(1); }
-const file = 'anim/recortes/nombres.json';
+const file = opt('nombres', 'anim/recortes/nombres.json');   // --nombres: otra lista (anim/Zombies/nombres.json)
 const info = JSON.parse(fs.readFileSync(file, 'utf8'));
 
 const SW = 96, SH = 86;          // los cuadros se comparan achicados

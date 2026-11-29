@@ -1,11 +1,11 @@
 import Phaser from 'phaser';
 import { W, FLOOR_Y, PLAYER_X, CAMERA, BYSTANDER, SELFIE, BOTTLE } from '../config.js';
+import { textStyle } from '../systems/Text.js';
 
 // Cosas en escena que no son enemigos pero se tocan igual, del lado donde están:
 // botellas (se devuelven) y fans (no hay que pegarles; el de la selfie da vida).
 // Todas tienen kind, side, dist(), alive, update(dt) y remove().
 
-const FONT = '"Arial Black", Impact, sans-serif';
 const R = Phaser.Math;
 
 class Prop {
@@ -57,9 +57,7 @@ export class Bystander extends Prop {
     g.fillStyle(0x111111).fillRoundedRect(20, -392, 24, 42, 5);                      // celular
     this.flashDot = scene.add.circle(32, -386, 26, 0xffffff, 0.95).setVisible(false);
     this.body.add([g, this.flashDot]);
-    this.label = scene.add.text(0, -450, 'FAN', {
-      fontFamily: FONT, fontSize: '30px', color: '#ffd166', stroke: '#0b0d14', strokeThickness: 6,
-    }).setOrigin(0.5);
+    this.label = scene.add.text(0, -450, 'FAN', textStyle(30, '#ffd166', 6)).setOrigin(0.5);
     this.root.add([scene.add.ellipse(0, 0, 130, 24, 0x000000, 0.3), this.body, this.label]);
   }
 

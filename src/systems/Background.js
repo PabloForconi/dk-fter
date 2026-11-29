@@ -1,113 +1,130 @@
 import Phaser from 'phaser';
-import { W, H, HORIZON_Y, FLOOR_Y, PLAYER_X, PLAYER } from '../config.js';
+import { W, FLOOR_Y, PLAYER_X, PLAYER, BACKGROUND } from '../config.js';
 
-// Fondo provisorio dibujado por código, en capas con parallax (scrollFactor).
-// Cuando haya arte final, cada capa se reemplaza por una imagen del mismo ancho:
-//   cielo 0.05 · skyline 0.2 · edificios 0.5 · pared 0.8 · calle 1.0 · primer plano 1.4
-// Ancho recomendado de cada imagen: W + 1000 px (de -500 a W+500), para cubrir corrimiento y zoom.
+// Fondo en capas con parallax (scrollFactor), sacadas del PSD del usuario (BootScene carga las imágenes).
+// Cada capa va centrada en la pantalla con una copia espejada a cada lado: espejadas empalman sin corte, y
+// cubren lo que se ve de más en celulares anchos, con la cámara alejada del poder o corrida en cámara lenta.
+// Profundidades: el color de la oleada (GameScene.setWaveTint) va en 3.9, entre la pared y el piso.
 
-const L = -500;
-const R = W + 500;
+export function loadBackground(scene) {
+  const base = `assets/fondos/${BACKGROUND.name}/`;
+  scene.load.json('fondo', base + 'fondo.json');
+  scene.load.once('filecomplete-json-fondo', (key, type, data) => {
+    for (const c of data.capas) scene.load.image('fondo_' + c.clave, base + c.archivo);
+  });
+}
+
+// Vaivén lento y al azar de un reflector: va a un ángulo cualquiera dentro de ±amp y al llegar elige otro
+function sweep(scene, img) {
+  const { amp, time } = BACKGROUND.sway, R = Phaser.Math;
+  const next = () => scene.tweens.add({
+    targets: img, angle: R.FloatBetween(-amp, amp), duration: R.FloatBetween(time[0], time[1]) * 1000,
+    ease: 'Sine.easeInOut', onComplete: next,
+  });
+  img.setAngle(R.FloatBetween(-amp, amp));
+  next();
+}
+
+// Color de fondo de la cámara: el promedio del borde de arriba del cielo, por si se ve más allá de todo
+function skyColor(scene, key) {
+  const w = scene.textures.get(key).getSourceImage().width;
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let x = 2; x < w; x += Math.floor(w / 40)) {
+    const p = scene.textures.getPixel(x, 1, key);
+    if (p) { r += p.red; g += p.green; b += p.blue; n++; }
+  }
+  scene.cameras.main.setBackgroundColor(n ? Phaser.Display.Color.GetColor(r / n, g / n, b / n) : 0x01282f);
+}
+
+// Un pedazo del dibujo: columnas [a, b) y filas [r0, r1) del archivo de la capa, con la esquina de arriba a la
+// izquierda en (x, y) del mundo, espejado o no
+function piece(scene, key, a, b, r0, r1, x, y, ls, flipX, flipY, sf, depth) {
+  const tex = scene.textures.get(key), frame = `p${a}_${b}_${r0}_${r1}`;
+  if (!tex.has(frame)) tex.add(frame, 0, a, r0, b - a, r1 - r0);
+  scene.add.image(x, y, key, frame).setOrigin(0).setScale(ls).setFlipX(flipX).setFlipY(flipY).setScrollFactor(sf).setDepth(depth);
+}
+
+// El cielo va aparte: su propio tamaño y más abajo que el resto, para que se vea la luna (arriba a la izquierda).
+// Todo lo que se agrega alrededor empalma sin corte porque está espejado, y nunca repite la luna:
+// - a la derecha, el cielo entero espejado;
+// - a la izquierda, la franja de antes de la luna (mirrorLeft) espejada de ida y vuelta las veces que haga falta;
+// - arriba, la franja de arriba (mirrorUp) espejada para arriba; sobre las columnas de la luna (moon) solo la
+//   franja de más arriba (moonTop, que no la toca), también de ida y vuelta.
+function drawSky(scene, c, key, aw, sf, depth) {
+  const sky = BACKGROUND.sky, ls = sky.scale, lx = W / 2 - (aw * ls) / 2, ty = sky.top;
+  skyColor(scene, key);
+  const mb = Math.min(c.w, sky.mirrorLeft);
+  const cols = [{ lo: 0, hi: c.w, x: 0, flip: false }, { lo: 0, hi: c.w, x: aw, flip: true }];
+  for (let i = 1, x = -mb; x > -aw; i++, x -= mb) cols.push({ lo: 0, hi: mb, x, flip: i % 2 === 1 });
+  const [m0, m1] = sky.moon;
+  for (const p of cols) {
+    piece(scene, key, p.lo, p.hi, 0, c.h, lx + p.x * ls, ty, ls, p.flip, false, sf, depth);
+    // arriba: tramos de columnas fuera y dentro de la luna (en columnas del archivo)
+    const segs = [[p.lo, Math.min(p.hi, m0)], [Math.max(p.lo, m0), Math.min(p.hi, m1)], [Math.max(p.lo, m1), p.hi]];
+    for (const [a, b] of segs) {
+      if (b <= a) continue;
+      const sx = lx + (p.x + (p.flip ? p.hi - b : a - p.lo)) * ls;   // dónde cae ese tramo en el mundo
+      const band = a >= m0 && b <= m1 ? sky.moonTop : sky.mirrorUp;
+      for (let j = 1, h = 0; h < sky.mirrorUp; j++, h += band) {
+        piece(scene, key, a, b, 0, band, sx, ty - (h + band) * ls, ls, p.flip, j % 2 === 1, sf, depth);
+      }
+    }
+  }
+}
 
 export function createBackground(scene) {
-  const rnd = new Phaser.Math.RandomDataGenerator(['dk-fter']);
-  const layer = (sf, depth) => scene.add.graphics().setScrollFactor(sf).setDepth(depth);
-
-  // Cielo nocturno
-  const sky = layer(0.05, 0);
-  sky.fillGradientStyle(0x0d0a24, 0x0d0a24, 0x4a1e4f, 0x4a1e4f, 1);
-  sky.fillRect(L, -400, R - L, HORIZON_Y + 400);
-  sky.fillStyle(0xfff1d6, 0.12).fillCircle(W * 0.7, 230, 120);
-  sky.fillStyle(0xfff1d6, 0.9).fillCircle(W * 0.7, 230, 70);
-  for (let i = 0; i < 90; i++) {
-    sky.fillStyle(0xffffff, rnd.realInRange(0.2, 0.7));
-    sky.fillRect(rnd.between(L, R), rnd.between(-300, 450), 2, 2);
-  }
-
-  // Skyline lejano
-  const far = layer(0.2, 1);
-  for (let x = L; x < R;) {
-    const w = rnd.between(60, 160), h = rnd.between(160, 400);
-    far.fillStyle(0x251a46).fillRect(x, HORIZON_Y - h, w, h);
-    for (let wy = HORIZON_Y - h + 14; wy < HORIZON_Y - 20; wy += 22) {
-      for (let wx = x + 10; wx < x + w - 10; wx += 18) {
-        if (rnd.frac() < 0.22) far.fillStyle(0xffd27a, rnd.realInRange(0.35, 0.85)).fillRect(wx, wy, 6, 9);
+  const meta = scene.cache.json.get('fondo');
+  const s = BACKGROUND.scale, aw = meta.ancho;
+  const left = W / 2 - (aw * s) / 2;                          // borde izquierdo del arte en el mundo
+  const top = BACKGROUND.groundY - BACKGROUND.groundLine * s;  // la línea pared/piso cae en groundY
+  const floor = BACKGROUND.floor, sky = BACKGROUND.sky;
+  for (const c of meta.capas) {
+    const [sf, depth] = BACKGROUND.layers[c.clave] ?? [1, 4];
+    const key = 'fondo_' + c.clave, tex = scene.textures.get(key);
+    if (sky && c.clave === sky.layer) { drawSky(scene, c, key, aw, sf, depth); continue; }
+    const ls = s, lx = left, ty = top;
+    const pivot = BACKGROUND.sway?.layers[c.clave];
+    if (pivot) {
+      // reflector: una sola copia (las espejadas quedarían flotando sin el edificio), girando desde la punta fina
+      const img = scene.add.image(left + pivot[0] * s, top + pivot[1] * s, key)
+        .setOrigin((pivot[0] - c.x) / c.w, (pivot[1] - c.y) / c.h).setScale(s).setScrollFactor(sf).setDepth(depth);
+      sweep(scene, img);
+      continue;
+    }
+    const band = BACKGROUND.mirrorBand?.[c.clave] ?? aw;
+    // tramos del arte que se dibujan: el del medio y las copias espejadas de los costados
+    // (de cada copia, el tramo [lo, hi] del arte dentro de 'band' del borde, reflejado en ese borde)
+    const parts = [{ id: 0, lo: c.x, hi: c.x + c.w, x: c.x, flip: false }];
+    for (const k of [-1, 1]) {
+      const lo = Math.max(c.x, k < 0 ? 0 : aw - band), hi = Math.min(c.x + c.w, k < 0 ? band : aw);
+      if (hi > lo) parts.push({ id: k, lo, hi, x: k < 0 ? -hi : 2 * aw - hi, flip: true });
+    }
+    // El piso va en franjas horizontales, cada una con su parallax: arriba se mueve como la pared y a la altura de
+    // los pies como los personajes (y más abajo, más rápido). Así se inclina en perspectiva y no se despega de la pared.
+    const isFloor = floor && c.clave === floor.layer;
+    const rows = isFloor ? floor.strip : c.h;
+    for (const p of parts) {
+      for (let r0 = 0; r0 < c.h; r0 += rows) {
+        const rh = Math.min(rows, c.h - r0), frame = `t${p.id}_${r0}`;
+        if (!tex.has(frame)) tex.add(frame, 0, p.lo - c.x, r0, p.hi - p.lo, rh);
+        const y = ty + (c.y + r0) * ls;
+        const f = isFloor
+          ? floor.topSf + (1 - floor.topSf) * (y + (rh * ls) / 2 - BACKGROUND.groundY) / (FLOOR_Y - BACKGROUND.groundY)
+          : sf;
+        scene.add.image(lx + p.x * ls, y, key, frame).setOrigin(0).setScale(ls).setFlipX(p.flip)
+          .setScrollFactor(f).setDepth(depth);
       }
     }
-    x += w + rnd.between(0, 14);
   }
-
-  // Edificios medios con carteles de neón
-  const mid = layer(0.5, 2);
-  const neon = [0xff3c8e, 0x29e7cd, 0xffd166, 0x7b61ff];
-  for (let x = L; x < R;) {
-    const w = rnd.between(180, 320), h = rnd.between(280, 520);
-    mid.fillStyle(0x161029).fillRect(x, HORIZON_Y - 60 - h, w, h + 60);
-    mid.fillStyle(0x221a3d).fillRect(x, HORIZON_Y - 60 - h, w, 10);
-    for (let wy = HORIZON_Y - h; wy < HORIZON_Y - 120; wy += 46) {
-      for (let wx = x + 18; wx < x + w - 30; wx += 44) {
-        if (rnd.frac() < 0.3) mid.fillStyle(0xffc46b, 0.55).fillRect(wx, wy, 18, 24);
-      }
-    }
-    if (rnd.frac() < 0.55) {
-      const c = rnd.pick(neon), sw = rnd.between(70, 140), sx = x + rnd.between(10, Math.max(12, w - sw - 10));
-      const sy = HORIZON_Y - rnd.between(150, Math.max(160, h - 40));
-      mid.fillStyle(c, 0.18).fillRoundedRect(sx - 10, sy - 10, sw + 20, 54, 12);
-      mid.lineStyle(4, c, 0.95).strokeRoundedRect(sx, sy, sw, 34, 8);
-    }
-    x += w + rnd.between(10, 40);
-  }
-
-  // Pared baja con grafitis
-  const wall = layer(0.8, 3);
-  wall.fillStyle(0x2c2640).fillRect(L, HORIZON_Y - 150, R - L, 150);
-  wall.fillStyle(0x3a3354).fillRect(L, HORIZON_Y - 150, R - L, 8);
-  const graffiti = [0xff3c8e, 0x29e7cd, 0xffd166, 0x9cff57, 0x7b61ff];
-  for (let x = L + 40; x < R; x += rnd.between(160, 320)) {
-    const c = rnd.pick(graffiti), gw = rnd.between(90, 200);
-    wall.fillStyle(c, 0.35).fillRoundedRect(x, HORIZON_Y - 125, gw, rnd.between(50, 90), 30);
-    wall.lineStyle(5, c, 0.6).strokeRoundedRect(x + 8, HORIZON_Y - 115, gw - 16, 40, 18);
-  }
-  for (let x = L; x < R; x += 120) wall.fillStyle(0x221d33).fillRect(x, HORIZON_Y - 150, 4, 150);
-
-  // Calle con líneas en perspectiva (sensación 2.5D)
-  const street = layer(1, 4);
-  street.fillStyle(0x3d3754).fillRect(L, HORIZON_Y, R - L, 34);
-  street.fillStyle(0x565073).fillRect(L, HORIZON_Y + 34, R - L, 6);
-  street.fillGradientStyle(0x272338, 0x272338, 0x151320, 0x151320, 1);
-  street.fillRect(L, HORIZON_Y + 40, R - L, H + 200 - HORIZON_Y);
-  const top = HORIZON_Y + 40, vpY = 300;
-  const k = (H + 200 - vpY) / (top - vpY);
-  street.lineStyle(2, 0xffffff, 0.05);
-  for (let i = -16; i <= 16; i++) {
-    const x0 = PLAYER_X + i * 140;
-    street.lineBetween(x0, top, PLAYER_X + (x0 - PLAYER_X) * k, H + 200);
-  }
-  for (let y = top + 20, step = 18; y < H + 200; y += step, step *= 1.35) {
-    street.lineBetween(L, y, R, y);
-  }
-  street.fillStyle(0xffffff, 0.08);
-  for (let x = L; x < R; x += 260) street.fillRect(x, 1010, 140, 10);
 
   // Zona de alcance en el piso
-  const range = layer(1, 8);
+  const range = scene.add.graphics().setScrollFactor(1).setDepth(8);
   range.fillStyle(0xffffff, 0.035).fillRect(PLAYER_X - PLAYER.attackRange, FLOOR_Y - 14, PLAYER.attackRange * 2, 28);
   range.lineStyle(3, 0xffffff, 0.22);
-  for (const s of [-1, 1]) {
-    const x = PLAYER_X + s * PLAYER.attackRange;
+  for (const side of [-1, 1]) {
+    const x = PLAYER_X + side * PLAYER.attackRange;
     range.lineBetween(x, FLOOR_Y - 16, x, FLOOR_Y + 16);
-    range.lineBetween(x, FLOOR_Y - 16, x - s * 14, FLOOR_Y - 16);
-    range.lineBetween(x, FLOOR_Y + 16, x - s * 14, FLOOR_Y + 16);
+    range.lineBetween(x, FLOOR_Y - 16, x - side * 14, FLOOR_Y - 16);
+    range.lineBetween(x, FLOOR_Y + 16, x - side * 14, FLOOR_Y + 16);
   }
-
-  // Primer plano: bolsas abajo en las esquinas que pasan por delante de todo.
-  // Ojo: nada alto en esta capa cerca de los bordes; con la cámara alejada del poder (zoom < 1)
-  // entra en cuadro y se ve como franjas negras a los costados.
-  const fg = layer(1.4, 20);
-  fg.fillStyle(0x0b0a12).fillEllipse(140, 1090, 260, 120).fillEllipse(W - 60, 1095, 300, 110);
-
-  // Bruma sobre el horizonte
-  const haze = layer(0.6, 3.5);
-  haze.fillGradientStyle(0x4a1e4f, 0x4a1e4f, 0x4a1e4f, 0x4a1e4f, 0, 0, 0.35, 0.35);
-  haze.fillRect(L, HORIZON_Y - 220, R - L, 220);
 }

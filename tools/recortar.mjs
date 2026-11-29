@@ -6,6 +6,7 @@
 //   --cuadros 3,4,6,6,9     lista exacta de cuadros del video (pueden repetirse)
 //   --accion NOMBRE         usa el video, el nombre y los cuadros de anim/recortes/nombres.json
 //                           (npm run recortar -- --accion jab); --nombre OTRO le cambia el nombre de salida
+//   --nombres ARCHIVO       otra lista para --accion (los zombies: anim/Zombies/nombres.json, con 'video' y 'opciones')
 //   --ref N                 cuadro donde se mide el tamaño del personaje (por defecto --desde)
 //   --alto PX               alto del personaje en ese cuadro, en el atlas (por defecto 405, como el idle)
 //   --escala X              escala fija (ignora --alto); útil para que varias tomas queden iguales
@@ -14,6 +15,10 @@
 //   --out CARPETA           por defecto anim/recortes
 //   --previa ARCHIVO.webp   guarda una vista previa animada (con el número de cada cuadro)
 //   --sinpng                no guarda los cuadros (solo la vista previa)
+//   --espejar               da vuelta el video (los enemigos de Magnific miran a la izquierda; en el atlas todo mira
+//                           a la derecha, como Duki, y el juego los espeja según el lado)
+//   --estela                deja blanca y semitransparente la estela dibujada (como "estela": true en nombres.json)
+//   --suela                 no borra como sombra la suela oscura de las botas (ver SOLE_K)
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
@@ -32,6 +37,11 @@ const T_OUT = 44;       // más que esto: personaje seguro (en el medio, borde s
 const SHADOW_K = [0.35, 1.03]; // la sombra es el mismo color del fondo, más oscuro (factor de brillo)
 const SHADOW_RES = 13;  // tolerancia de "mismo color" para la sombra
 const SHADOW_ABOVE = 40; // la sombra se busca desde esta altura por encima de la suela (px del video)
+// --suela: la suela de goma oscura (botas del zombie) tiene el tono del fondo oscurecido y se borraba a medias como
+// sombra (quedaban "dientes" negros). Lo muy oscuro (menos de SOLE_K del brillo del fondo; la sombra de verdad anda
+// por 0,5) hasta SOLE_H px debajo del personaje sólido es suela.
+const SOLE_K = 0.42;
+const SOLE_H = 16;
 const HOLE_MIN = 120;   // huecos de fondo encerrados (entre brazo y cuerpo) de al menos estos px
 const HOLE_SAT = 16;    // hueco: gris casi sin color (máx-mín de RGB)...
 const HOLE_LUM = 24;    // ...y con un brillo parecido al del fondo
@@ -46,28 +56,38 @@ const SPECK_MAX = 400;  // manchitas sueltas de menos que esto se borran
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const flag = (k) => args.includes('--' + k);
-const valued = new Set(['desde', 'hasta', 'ref', 'alto', 'escala', 'out', 'lienzo', 'previa', 'cuadros', 'accion', 'nombre']);
+const valued = new Set(['desde', 'hasta', 'ref', 'alto', 'escala', 'out', 'lienzo', 'previa', 'cuadros', 'accion', 'nombre', 'nombres']);
 const pos = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && valued.has(args[i - 1].slice(2))));
 let [video, name] = pos;
 // --accion NOMBRE: toma video, nombre y cuadros de anim/recortes/nombres.json (lo que eligió tools/acciones.mjs)
 let list = opt('cuadros') ? opt('cuadros').split(',').map(Number) : null;
+// --nombres ARCHIVO: otra lista de videos (por defecto la de Duki); los videos se buscan al lado del archivo
+// (o en 'video' de cada entrada), y las 'opciones' de la entrada se agregan a las de la línea de comandos
+const NOMBRES = opt('nombres', 'anim/recortes/nombres.json');
+let ACCION = null;
 if (opt('accion')) {
-  const v = JSON.parse(fs.readFileSync('anim/recortes/nombres.json', 'utf8')).videos.find((v) => v.accion === opt('accion'));
-  if (!v) throw new Error('No hay ninguna acción "' + opt('accion') + '" en anim/recortes/nombres.json');
-  const file = fs.readdirSync('anim').find((f) => f.startsWith('magnific_') && f.replace('magnific_', '').replace('-static-locked-off-camera', '').replace(/\.\w+$/, '') === v.clave);
-  if (!file) throw new Error('No encontré el video de ' + v.clave + ' en anim/');
-  video = 'anim/' + file; name = opt('nombre', v.accion);
+  const v = JSON.parse(fs.readFileSync(NOMBRES, 'utf8')).videos.find((v) => v.accion === opt('accion'));
+  if (!v) throw new Error('No hay ninguna acción "' + opt('accion') + '" en ' + NOMBRES);
+  const dirs = v.video ? [path.dirname(NOMBRES)] : ['anim', 'anim/Duki'];
+  const match = (f) => (v.video ? f === v.video
+    : f.startsWith('magnific_') && f.replace('magnific_', '').replace('-static-locked-off-camera', '').replace(/\.\w+$/, '') === v.clave);
+  const dir = dirs.find((d) => fs.existsSync(d) && fs.readdirSync(d).some(match));
+  if (!dir) throw new Error('No encontré el video de ' + v.clave + ' en ' + dirs.join(' ni '));
+  video = path.join(dir, fs.readdirSync(dir).find(match)); name = opt('nombre', v.accion);
   list = v.cuadros || Array.from({ length: v.hasta - v.desde + 1 }, (_, i) => v.desde + i);
+  args.push(...(v.opciones ?? []));
+  ACCION = v;
 }
 // Efectos dibujados en el video (en anim/recortes/nombres.json): "estela": true los deja blancos y semitransparentes;
 // "efecto": "quitar" los borra (queda solo el personaje: la parte más grande, sin lo claro pegado al fondo)
-const ENTRY = (() => {
+const ENTRY = ACCION ?? (() => {
   try {
     const clave = path.basename(video || '').replace('magnific_', '').replace('-static-locked-off-camera', '').replace(/\.\w+$/, '');
     return JSON.parse(fs.readFileSync('anim/recortes/nombres.json', 'utf8')).videos.find((v) => v.clave === clave) || {};
   } catch { return {}; }
 })();
 const QUITAR = flag('quitar-efecto') || ENTRY.efecto === 'quitar';
+const SUELA = flag('suela');
 const ESTELA = flag('estela') || !!ENTRY.estela || QUITAR;
 if (!video || !name) { console.log('Uso: npm run recortar -- <video> <nombre> [--desde N] [--hasta N] [--alto PX]   o   npm run recortar -- --accion jab'); process.exit(1); }
 
@@ -84,7 +104,7 @@ const outDir = path.join(opt('out', 'anim/recortes'), name);
 // Lee los cuadros del video de a uno (RGB) y llama a fn(rgb, índice)
 function frames(fn) {
   return new Promise((resolve, reject) => {
-    const p = spawn(ffmpeg, ['-v', 'error', '-i', video, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+    const p = spawn(ffmpeg, ['-v', 'error', '-i', video, ...(flag('espejar') ? ['-vf', 'hflip'] : []), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
     const size = N * 3; let buf = Buffer.alloc(size), fill = 0, idx = 0, chain = Promise.resolve();
     p.stdout.on('data', (chunk) => {
       let o = 0;
@@ -151,6 +171,7 @@ const plate = new Float64Array(N * 3);
 function cut(f) {
   const a = new Uint8Array(N).fill(255);
   const dist = new Float32Array(N), shadow = new Uint8Array(N), gray = new Uint8Array(N), hole = new Uint8Array(N);
+  const bright = new Float32Array(N);
   for (let p = 0; p < N; p++) {
     const r = f[p * 3], g = f[p * 3 + 1], b = f[p * 3 + 2];
     const pr = plate[p * 3], pg = plate[p * 3 + 1], pb = plate[p * 3 + 2];
@@ -158,6 +179,7 @@ function cut(f) {
     // que el fondo, pero violácea (el fondo es gris azulado)
     dist[p] = Math.hypot(r - pr, g - pg, b - pb) + HUE_W * Math.hypot((r - g) - (pr - pg), (b - g) - (pb - pg));
     const k = (r * pr + g * pg + b * pb) / (pr * pr + pg * pg + pb * pb);
+    bright[p] = k;
     if (k > SHADOW_K[0] && k < SHADOW_K[1] && Math.hypot(r - k * pr, g - k * pg, b - k * pb) < SHADOW_RES) shadow[p] = 1;
     // gris neutro del brillo del fondo: en los huecos cerrados (entre brazos) el video pinta el fondo un poco más cálido
     if (Math.max(r, g, b) - Math.min(r, g, b) < HOLE_SAT && Math.abs((r + g + b) - (pr + pg + pb)) / 3 < HOLE_LUM) gray[p] = 1;
@@ -170,6 +192,17 @@ function cut(f) {
   }
   const shadowTop = (feet - SHADOW_ABOVE) * VW;
   for (let p = 0; p < shadowTop; p++) shadow[p] = 0;
+  if (SUELA) {
+    // suela oscura: muy oscuro y hasta SOLE_H px debajo de algo sólido del personaje (por columna)
+    for (let x = 0; x < VW; x++) {
+      let solid = -1e9;
+      for (let y = Math.max(0, feet - SHADOW_ABOVE); y < VH; y++) {
+        const p = y * VW + x;
+        if (dist[p] > T_OUT && !shadow[p]) solid = y;
+        else if (shadow[p] && bright[p] < SOLE_K && y - solid <= SOLE_H) { shadow[p] = 0; dist[p] = Math.max(dist[p], T_OUT + 1); }
+      }
+    }
+  }
   const isBg = (p) => dist[p] < T_OUT || shadow[p];
   // relleno desde los bordes
   const seen = new Uint8Array(N), st = [];

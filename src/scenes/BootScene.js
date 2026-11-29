@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
-import { W, H, ANIM_FPS, ANIM_LOOP, STRIKES, CHAINS, PLAYER, COMBO, ENEMY } from '../config.js';
+import { W, H, ANIM_FPS, ANIM_LOOP, STRIKES, CHAINS, PLAYER, COMBO, ENEMY, ENEMY_SPRITES } from '../config.js';
+import { loadBackground } from '../systems/Background.js';
+import bangers from '@fontsource/bangers/files/bangers-latin-400-normal.woff2?url';
 
 export default class BootScene extends Phaser.Scene {
   constructor() { super('boot'); }
@@ -13,6 +15,9 @@ export default class BootScene extends Phaser.Scene {
     this.load.multiatlas('duki', 'assets/duki.json', 'assets/');
     this.load.atlas('fx', 'assets/fx.webp', 'assets/fx.json');   // efectos (tools/fx.mjs)
     this.load.json('duki_anims', 'assets/duki_anims.json');  // pivote y cantidad de frames
+    this.load.font('Bangers', bangers, 'woff2');   // la fuente de los textos: tiene que estar antes de crearlos
+    loadBackground(this);
+    for (const key of Object.keys(ENEMY_SPRITES)) this.load.multiatlas(key, `assets/${key}.json`, 'assets/');
   }
 
   create() {
@@ -25,6 +30,14 @@ export default class BootScene extends Phaser.Scene {
         frameRate: loopFps || ANIM_FPS,
         repeat: loopFps ? -1 : 0,
       });
+    }
+    // Enemigos con arte: una animación por cada nombre de cuadro (zombie1_camina_000...), a 24 fps
+    for (const [atlas, sp] of Object.entries(ENEMY_SPRITES)) {
+      const names = this.textures.get(atlas).getFrameNames();
+      for (const key of Object.values(sp.anims)) {
+        const frames = names.filter((n) => n.startsWith(key + '_')).sort().map((frame) => ({ key: atlas, frame }));
+        if (frames.length) this.anims.create({ key, frames, frameRate: 24, repeat: sp.loops.includes(key) ? -1 : 0 });
+      }
     }
     this.measureStrikes(meta.pivot);
     this.scene.start('game');

@@ -15,6 +15,8 @@ export default class Player {
     this.idle();
     this.sprite.on('animationcomplete', (anim) => {
       if (anim.key === 'idle') return;
+      // perdió la última vida: se queda en el último cuadro del golpe que recibió
+      if (scene.mode === 'over') return;
       // el festejo se queda un momento en la pose final (si no lo cortó un golpe)
       if (anim.key === 'festejo') {
         scene.time.delayedCall(ACCIONES.festejo.hold * 1000, () => {
@@ -96,8 +98,10 @@ export default class Player {
     }
     this.sprite.setTint(0xff5555);
     this.scene.time.delayedCall(140, () => this.sprite.clearTint());
-    // Parpadeo rápido durante toda la invulnerabilidad
+    // Sin parpadeo (se sacó a pedido del usuario): la invulnerabilidad (invulnSeconds) no se ve.
+    // PLAYER.blink: true lo vuelve a prender
     this.blinkTween?.stop();
+    if (!PLAYER.blink) return;
     const half = PLAYER.blinkPeriod * 500;
     const blinks = Math.max(1, Math.round(invulnSeconds / PLAYER.blinkPeriod));
     this.blinkTween = this.scene.tweens.add({

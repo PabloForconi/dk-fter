@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
 import { W, H } from '../config.js';
 import { sound } from '../systems/Audio.js';
+import { textStyle } from '../systems/Text.js';
 
-const FONT = '"Arial Black", Impact, sans-serif';
 // En pantallas anchas (celulares) se deja más margen a los costados por el notch
 const SIDE = W > 1920 ? 120 : 40;
 const BAR_W = 520;
@@ -14,9 +14,8 @@ export default class UIScene extends Phaser.Scene {
 
   create() {
     this.gameScene = this.scene.get('game');
-    const txt = (x, y, s, size, color = '#ffffff', extra = {}) => this.add.text(x, y, s, {
-      fontFamily: FONT, fontSize: size + 'px', color, stroke: '#0b0d14', strokeThickness: 8, ...extra,
-    });
+    const txt = (x, y, s, size, color = '#ffffff', { strokeThickness = 8, ...extra } = {}) =>
+      this.add.text(x, y, s, textStyle(size, color, strokeThickness, extra));
     this.txt = txt;
 
     this.hearts = this.add.graphics();
@@ -68,12 +67,12 @@ export default class UIScene extends Phaser.Scene {
 
     // Pantallas de inicio y game over (todo en un contenedor para poder fundirlo junto)
     this.dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 1);
-    this.title = txt(W / 2, 330, 'DUKO FIGHTER', 120, '#ffd166', { strokeThickness: 14 }).setOrigin(0.5);
-    this.divider = this.add.rectangle(W / 2, 430, 520, 4, 0xffd166, 0.6);
-    this.sub = txt(W / 2, 560, '', 28, '#e6e9f5', { align: 'center', lineSpacing: 20, strokeThickness: 6 }).setOrigin(0.5);
-    this.cta = txt(W / 2, 770, '', 40, '#ffffff').setOrigin(0.5);
+    this.title = txt(W / 2, 290, 'DUKO FIGHTER', 170, '#ffd166', { strokeThickness: 14 }).setOrigin(0.5);
+    this.divider = this.add.rectangle(W / 2, 440, 640, 4, 0xffd166, 0.6);
+    this.sub = txt(W / 2, 585, '', 28, '#e6e9f5', { align: 'center', lineSpacing: 14, strokeThickness: 6 }).setOrigin(0.5);
+    this.cta = txt(W / 2, 790, '', 40, '#ffffff').setOrigin(0.5);
     this.tweens.add({ targets: this.cta, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
-    this.pcHint = txt(W / 2, 850, 'PC: FLECHAS O A / D  ·  ESPACIO = PODER  ·  M = SONIDO', 20, '#7d84a8', { strokeThickness: 0 }).setOrigin(0.5);
+    this.pcHint = txt(W / 2, 870, 'PC: FLECHAS O A / D  ·  ESPACIO = PODER  ·  M = SONIDO', 20, '#7d84a8', { strokeThickness: 0 }).setOrigin(0.5);
     this.overlay = this.add.container(0, 0, [this.dim, this.title, this.divider, this.sub, this.cta, this.pcHint]).setDepth(8);
 
     this.fightText = txt(W / 2, H / 2 - 60, 'FIGHT!', 220, '#ffd166', { strokeThickness: 20 }).setOrigin(0.5).setDepth(9).setVisible(false);

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { W, FLOOR_Y, PLAYER_X, PLAYER, ENEMY, BOSS, CAMERA } from '../config.js';
+import { W, FLOOR_Y, PLAYER_X, PLAYER, ENEMY, BOSS, CAMERA, ENEMY_SPRITES } from '../config.js';
+import { textStyle } from '../systems/Text.js';
 
 // Dónde se para el tirador: cerca del borde visible por donde entró (con el zoom de combo al máximo y la
 // cámara corrida para el otro lado, para que no quede afuera)
@@ -81,12 +82,32 @@ export default class Enemy {
     this.guardG.setVisible(this.guardUp);
 
     this.body.add([g, this.arm, this.guardG, this.flash]);
+
+    // Con arte (ENEMY_SPRITES): el sprite reemplaza a la silueta (que queda oculta: su brazo y su guardia se
+    // siguen moviendo por código, sin verse). Mira a la derecha como la silueta: lo espeja el contenedor.
+    this.spr = type.sprite && scene.textures.exists(type.sprite) ? ENEMY_SPRITES[type.sprite] : null;
+    if (this.spr) {
+      const pivot = scene.cache.json.get('duki_anims')?.pivot ?? { x: 0.3082, y: 0.9836 };
+      this.sprite = scene.add.sprite(0, 0, type.sprite).setOrigin(pivot.x, pivot.y);
+      this.sprite.preUpdate = () => {};   // la animación no avanza sola: la avanza update() con el tiempo del juego
+      for (const o of [g, this.arm, this.guardG, this.flash]) o.setVisible(false);
+      this.body.add(this.sprite);
+      // velocidad (px/s) a la que avanza la caminata a 1x: lo que suman sus pasos por vuelta, a 24 fps
+      const st = this.spr.walkSteps;
+      this.walkNatural = (st.reduce((a, b) => a + b, 0) / st.length) * 24 * type.scale;
+      // cómo se acerca (walk, run o walkRun, sorteado con los pesos de type.approach); después de pegar o de
+      // recibir un golpe (calm) vuelve solo caminando
+      const ap = Object.entries(type.approach ?? { walk: 1 });
+      let r = Math.random() * ap.reduce((a, [, w]) => a + w, 0);
+      this.approach = ap.find(([, w]) => (r -= w) < 0)?.[0] ?? 'walk';
+      this.calm = false;
+      this.runSpeed = (type.runSpeed ?? 0) * mods.speedMul * R.FloatBetween(0.9, 1.1);
+      this.playAnim('walk');
+    }
     this.pips = scene.add.graphics();
     this.pips.y = -440 * type.scale;
     // "!" mientras está en guardia esperando para contraatacar
-    this.warn = scene.add.text(0, -500 * type.scale, '!', {
-      fontFamily: '"Arial Black", Impact, sans-serif', fontSize: '64px', color: '#ffd166', stroke: '#0b0d14', strokeThickness: 8,
-    }).setOrigin(0.5).setVisible(false);
+    this.warn = scene.add.text(0, -500 * type.scale, '!', textStyle(64, '#ffd166')).setOrigin(0.5).setVisible(false);
     this.root.add([this.shadow, this.body, this.pips, this.warn]);
     this.drawPips();
   }
@@ -168,16 +189,26 @@ export default class Enemy {
   // Camina hacia 'stopDist' (con embestida si rush); devuelve true si ya llegó
   walk(dt, stopDist, rush) {
     const d = this.dist();
+    this.moving = false;
     if (d <= stopDist + 0.5) {
       this.body.y = 0;
       this.arm.rotation = GUARD_ARM + Math.sin(this.t * 4) * 0.08;
       this.setLean(0);
       return true;
     }
+    this.moving = true;
+    this.rushing = rush;
+    if (this.sprite) {
+      // Con arte: corriendo avanza parejo; caminando avanza en animate(), al ritmo de los cuadros (pie clavado)
+      this.stopAt = stopDist;
+      this.running = !this.calm && (this.approach === 'run' || (this.approach === 'walkRun' && d <= this.type.runFrom));
+      if (this.running) this.root.x -= this.side * Math.min(this.runSpeed * dt, d - stopDist);
+      return false;
+    }
     const step = Math.min(this.speed * (rush ? ENEMY.rushMul : 1) * dt, d - stopDist);
     this.root.x -= this.side * step;
     const phase = this.t * this.speed / 45;
-    this.body.y = -Math.abs(Math.sin(phase)) * 10;
+    if (!this.sprite) this.body.y = -Math.abs(Math.sin(phase)) * 10;   // el sprite ya camina
     this.arm.rotation = GUARD_ARM + Math.sin(phase) * 0.25;
     this.setLean(Math.sin(phase * 0.5) * 2 + 4);
     return false;
@@ -189,6 +220,14 @@ export default class Enemy {
     this.t += dt;
     // locked: un golpe de Duki ya salió hacia él y todavía no llegó al frame de contacto
     if (frozen || this.locked) return;
+    this.think(dt, stopDist, isFront);
+    this.animate(dt);
+  }
+
+  think(dt, stopDist, isFront) {
+    // desde dónde pega (por tipo): la fila se corre lo mismo para que el primero frene justo ahí
+    const contact = this.type.contactDist ?? ENEMY.contactDist;
+    stopDist += contact - ENEMY.contactDist;
 
     // La guardia rota vuelve a subir sola
     if (this.type.guard && !this.guardUp) {
@@ -216,7 +255,15 @@ export default class Enemy {
           break;
         }
         // Embestida: el último tramo lo hacen corriendo (solo el primero de la fila)
-        if (this.walk(dt, stopDist, isFront && d < ENEMY.rushDist) && isFront && d <= ENEMY.contactDist + 4) this.startAttack();
+        const rush = isFront && d < ENEMY.rushDist && this.type.rush !== false;
+        // con arte: el primero puede acercarse un poco más mientras espera un cuadro del paso que empalme bien
+        const late = isFront ? this.spr?.attackLate ?? 0 : 0;
+        if (this.walk(dt, stopDist - late, rush) && isFront && d <= contact + 4) this.startAttack();
+        else if (isFront && this.goodAttackFrame()) {
+          // dónde queda con los pies clavados (el zarpazo aparece corrido lo que diga blend)
+          const r = d - this.attackShift() * this.type.scale;
+          if (r >= contact - late && r <= contact + this.spr.attackEarly) this.startAttack();
+        }
         break;
       }
       case 'attack': {
@@ -319,7 +366,64 @@ export default class Enemy {
     }
   }
 
-  setLean(deg) { this.body.angle = deg * this.facing; }
+  // Inclinación de la silueta (el sprite no se inclina: su animación ya tiene el movimiento)
+  setLean(deg) { this.body.angle = this.sprite ? 0 : deg * this.facing; }
+
+  // --- Sprite (enemigos con arte) ---
+  // Pone una animación (name: idle, walk, run, attack, hurt, fly). Si ya está andando solo cambia la velocidad,
+  // salvo con restart (recibir otro golpe la empieza de nuevo).
+  playAnim(name, timeScale = 1, restart = false) {
+    if (!this.sprite) return;
+    const key = this.spr.anims[name], a = this.sprite.anims;
+    if (!restart && a.currentAnim?.key === key && a.isPlaying) { a.timeScale = timeScale; return; }
+    const prev = this.animName, prevFrame = (a.currentFrame?.index ?? 1) - 1;
+    this.sprite.play({ key, timeScale });
+    this.animName = name;
+    // cada animación en su lugar respecto de la espera; si viene de caminar o correr, aparece donde coincide su
+    // silueta con la anterior (ver blend en config.js): en vez de deslizar el dibujo (patinaba mientras toma
+    // impulso), se corre una vez la posición del enemigo, que en pantalla no se mueve
+    const off = this.spr.offsets ?? {}, to = off[name] ?? 0, from = this.spr.blend?.[name]?.[prev];
+    if (from && prevFrame < from.length) {
+      const shift = (off[prev] ?? 0) + from[prevFrame] - to;   // px del cuadro, hacia donde mira
+      this.root.x += shift * this.type.scale * this.facing;
+    }
+    this.sprite.x = to;
+  }
+
+  // Caminando, en un cuadro del paso cuyas botas coinciden con las del arranque del zarpazo (attackFrames)
+  goodAttackFrame() {
+    if (!this.sprite || !this.spr.attackFrames || this.animName !== 'walk' || !this.moving || this.running) return false;
+    const f = this.sprite.anims.currentFrame.index - 1, [a, b] = this.spr.attackFrames;
+    return f >= a && f <= b;
+  }
+
+  // Cuánto se corre hacia adelante (px del cuadro) al pasar de este cuadro de la caminata al zarpazo
+  attackShift() {
+    const f = this.sprite.anims.currentFrame.index - 1, off = this.spr.offsets ?? {};
+    return (off.walk ?? 0) + this.spr.blend.attack.walk[f] - (off.attack ?? 0);
+  }
+
+  // Qué animación corresponde al estado, y la avanza con el tiempo del juego (dt ya viene en cámara lenta)
+  animate(dt) {
+    if (!this.sprite) return;
+    const a = this.sprite.anims, cur = a.currentAnim?.key, A = this.spr.anims;
+    const playing = (k) => cur === k && a.isPlaying;
+    if (this.state === 'approach' && !playing(A.hurt)) {
+      if (!this.moving) this.playAnim('idle');
+      else if (this.running) this.playAnim('run', this.runSpeed / (this.spr.runSpeed * this.type.scale));
+      else this.playAnim('walk', (this.speed * (this.rushing ? ENEMY.rushMul : 1)) / this.walkNatural);
+    } else if (this.state === 'recover' && !playing(A.attack)) this.playAnim('idle');
+    const walking = this.state === 'approach' && this.moving && !this.running && a.currentAnim?.key === A.walk;
+    let i = a.currentFrame?.index - 1;
+    a.update(0, dt * 1000);
+    if (walking) {
+      // avanza lo que se corrió el pie apoyado en los cuadros que pasaron (sin pasarse de donde frena)
+      const steps = this.spr.walkSteps, j = a.currentFrame.index - 1;
+      let px = 0;
+      for (let k = 0; i !== j && k < steps.length; k++, i = (i + 1) % steps.length) px += steps[i];
+      this.root.x -= this.side * Math.min(px * this.type.scale, Math.max(0, this.dist() - this.stopAt));
+    }
+  }
 
   resetPose() {
     this.arm.rotation = GUARD_ARM;
@@ -331,7 +435,11 @@ export default class Enemy {
 
   toApproach() { this.state = 'approach'; this.timer = 0; }
 
-  startAttack(time = this.attackTime) { this.state = 'attack'; this.timer = 0; this.curAttackTime = time; }
+  startAttack(time = this.attackTime) {
+    this.state = 'attack'; this.timer = 0; this.curAttackTime = time;
+    // el cuadro del zarpazo que pega (hitFrame) cae justo cuando conecta el golpe
+    if (this.sprite) this.playAnim('attack', this.spr.hitFrame / 24 / time, true);
+  }
 
   startJump() {
     this.jumpsLeft--;
@@ -357,11 +465,13 @@ export default class Enemy {
 
   startRecover() {
     this.state = 'recover';
+    this.calm = true;   // ya pegó: vuelve caminando
     this.timer = 0;
     // El jefe vuelve a amagar en cada vuelta
     if (this.type.boss && this.type.feints) this.feintsLeft = R.Between(this.type.feints[0], this.type.feints[1]);
     this.pushBack(ENEMY.recoilDist, 220);
     this.scene.time.delayedCall(120, () => { if (this.alive) this.resetPose(); });
+    if (this.sprite) this.sprite.anims.timeScale = 1;   // el resto del zarpazo, a velocidad normal
   }
 
   pushBack(dist, duration = 160) {
@@ -373,6 +483,7 @@ export default class Enemy {
   // Golpe común contra la guardia: no hace daño. Al guardHits-ésimo seguido se rompe (devuelve true).
   block() {
     this.locked = false;
+    this.calm = true;
     this.blocks++;
     this.resetPose();
     if (this.blocks >= this.guardHits) {
@@ -401,6 +512,11 @@ export default class Enemy {
   }
 
   hitFlash() {
+    if (this.sprite) {
+      this.sprite.setTintFill(0xffffff);
+      this.scene.time.delayedCall(90, () => this.sprite.active && this.sprite.clearTint());
+      return;
+    }
     this.scene.tweens.killTweensOf(this.flash);
     this.flash.setAlpha(0.95);
     this.scene.tweens.add({ targets: this.flash, alpha: 0, duration: 140 });
@@ -409,6 +525,7 @@ export default class Enemy {
   // Devuelve true si lo mató. knockback viene limitado para que no salga del alcance.
   takeHit(strike, knockback = strike.knockback) {
     this.locked = false;
+    this.calm = true;   // le pegaron: vuelve caminando
     this.hp -= strike.damage;
     this.drawPips();
     this.hitFlash();
@@ -424,6 +541,7 @@ export default class Enemy {
     this.resetPose();
     this.land();
     this.setLean(-12);
+    this.playAnim('hurt', this.spr?.hurtSpeed, true);
     if (knockback > 0) this.pushBack(knockback, 120);
     return false;
   }
@@ -435,6 +553,26 @@ export default class Enemy {
     this.pips.clear();
     this.warn.setVisible(false);
     this.root.setDepth(11);
+    if (this.sprite) {
+      // sale volando con su animación; ya no lo actualiza GameScene: vuelve a animarse solo
+      delete this.sprite.preUpdate;
+      this.sprite.clearTint();
+      this.playAnim('fly', 1.3, true);   // (la caída normal la vuelve a poner con su velocidad, más abajo)
+    }
+    // el sprite ya se va acostando en la animación: gira poco (la silueta, de canto)
+    const spin = this.sprite ? 0.12 : 1;
+    if (strike.power && this.sprite) {
+      // Poder con arte: gira alrededor del torso (no de los pies: el cuerpo de "sale volando" está 200-400 px más
+      // arriba y revoleado así daba vueltas locas), menos de una vuelta, y se desvanece antes
+      const dur = R.Between(900, 1300), mid = 260 * this.type.scale;
+      this.sprite.y += mid;
+      this.body.y -= mid;
+      tw.add({ targets: this.root, x: this.root.x + this.side * R.Between(700, 1500), duration: dur, ease: 'Cubic.out' });
+      tw.add({ targets: this.body, y: this.body.y - R.Between(250, 700), duration: dur * 0.45, ease: 'Quad.out', yoyo: true });
+      tw.add({ targets: this.body, angle: -this.facing * R.Between(150, 360), duration: dur, ease: 'Cubic.out' });
+      tw.add({ targets: this.root, alpha: 0, delay: dur * 0.4, duration: dur * 0.4, onComplete: () => this.destroy() });
+      return;
+    }
     if (strike.power) {
       // Poder: salen volando para todos lados, cada uno distinto
       const dur = R.Between(900, 1300);
@@ -450,14 +588,29 @@ export default class Enemy {
       const y0 = this.body.y;
       tw.add({ targets: this.root, x: this.root.x + this.side * fly, duration: 800, ease: 'Cubic.out' });
       tw.add({ targets: this.body, y: y0 - 140, duration: 220, ease: 'Quad.out', onComplete: () => tw.add({ targets: this.body, y: 0, duration: 380, ease: 'Quad.in' }) });
-      tw.add({ targets: this.body, angle: -this.facing * 300, duration: 650 });
+      tw.add({ targets: this.body, angle: -this.facing * 300 * spin, duration: 650 });
       tw.add({ targets: this.root, alpha: 0, delay: 650, duration: 300, onComplete: () => this.destroy() });
+      return;
+    }
+    if (this.sprite) {
+      // Sale volando con su animación (que ya lo levanta y lo acuesta) y cae al piso justo en landFrame: ahí la
+      // animación se queda quieta, con el cuerpo bajado para que quede tirado en el piso, y se desvanece
+      const { landFrame, ground } = this.spr.fly;
+      const land = strike.finisher ? 900 : 620, up = strike.finisher ? 380 : 220;
+      const lift = strike.finisher ? (strike.type === 'punch' ? 300 : 140) : 40;   // el uppercut lo levanta más
+      this.playAnim('fly', landFrame / 24 / (land / 1000), true);
+      this.sprite.on('animationupdate', (a, frame) => { if (frame.index - 1 >= landFrame) this.sprite.anims.pause(); });
+      tw.add({ targets: this.root, x: this.root.x + this.side * fly, duration: land + 150, ease: 'Cubic.out' });
+      tw.add({ targets: this.body, y: -lift, duration: up, ease: 'Quad.out',
+        onComplete: () => tw.add({ targets: this.body, y: ground * this.type.scale, duration: land - up, ease: 'Quad.in' }) });
+      // se va desvaneciendo en la segunda mitad de la caída: cuando toca el piso ya no se ve
+      tw.add({ targets: this.root, alpha: 0, delay: land * 0.5, duration: land * 0.5, onComplete: () => this.destroy() });
       return;
     }
     const lift = strike.finisher ? (strike.type === 'punch' ? 420 : 240) : 160;  // el uppercut lo levanta más
     tw.add({ targets: this.root, x: this.root.x + this.side * fly, duration: strike.finisher ? 900 : 650, ease: 'Cubic.out' });
     tw.add({ targets: this.body, y: -lift, duration: strike.finisher ? 380 : 260, ease: 'Quad.out', yoyo: true });
-    tw.add({ targets: this.body, angle: -this.facing * 220, duration: 650 });
+    tw.add({ targets: this.body, angle: -this.facing * 220 * spin, duration: 650 });
     tw.add({ targets: this.root, alpha: 0, delay: 350, duration: 300, onComplete: () => this.destroy() });
   }
 

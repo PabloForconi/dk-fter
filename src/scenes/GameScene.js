@@ -4,6 +4,7 @@ import {
   SPAM, PERFECT, GRAB, BOTTLE, BYSTANDER, SELFIE, BOSS, WAVE, CHALLENGES,
 } from '../config.js';
 import { sound } from '../systems/Audio.js';
+import { textStyle } from '../systems/Text.js';
 import { createBackground } from '../systems/Background.js';
 import Player from '../entities/Player.js';
 import Enemy from '../entities/Enemy.js';
@@ -349,7 +350,7 @@ export default class GameScene extends Phaser.Scene {
     const victims = this.enemies.filter((e) => e.alive && e.dist() <= reach);
     const blast = { ...STRIKES[ACCIONES.power], power: true };
     victims.forEach((v, i) => this.hitEnemy(v, blast, i));
-    this.fx(this.player.sprite.x, FLOOR_Y - 220, 'anillo', { scale: 0.9, grow: 3.5, dur: 600, spin: true, depth: 11 });
+    this.fx(this.player.sprite.x, FLOOR_Y - 220, 'anillo', { scale: 0.7, grow: 3.2, dur: 600, spin: true, depth: 11 });
     for (const e of this.enemies) e.locked = false;
     for (const p of this.props) if (p.kind === 'bottle') p.shatter();
     this.power = 0;
@@ -454,7 +455,11 @@ export default class GameScene extends Phaser.Scene {
         this.addPower(POWER.perHit * 0.5);
         sound.block(broke);
         this.sparks(ex, ey, 0x7fd7ff, broke ? 18 : 10);
-        if (broke) this.fx(ex, ey, 'esquirlas', { scale: 0.55, tint: 0x9fe3ff, grow: 1.6 });
+        if (broke) {
+          // la guardia revienta como vidrio: el destello celeste y los pedazos sueltos que salen hacia donde va el golpe
+          this.fx(ex, ey, 'destello_0', { scale: 0.36, dur: 220, spin: true, tint: 0x9fe3ff });
+          this.shards(ex, ey, target.side, 'esquirlas', 10, { angle: aim, spread: 1.1, speed: [320, 680], scale: 0.4, tint: 0x9fe3ff, life: 0.7 });
+        }
         else this.sparkle(ex, ey, aim, target.side, 0x9fe3ff);   // destello celeste contra la guardia
         if (broke) { this.popup(target.x, hy - 110, '¡ROTA!', '#7fd7ff', 44); this.bump('guards'); }
         this.bump('combo', this.combo);
@@ -487,7 +492,7 @@ export default class GameScene extends Phaser.Scene {
     if (strike.finisher || strike.power) {
       this.fx(ex, ey, 'explosion', { scale: 0.55, dur: 220, popFrom: 0.85, popMs: 35, grow: 1.1, ...burst });   // casi al instante y se va rápido
       // el óvalo rodea el brazo o la pierna: de canto, cruzado a la dirección del golpe (vertical si el golpe va derecho)
-      this.fx(ex, ey, 'anillo_amarillo', { scale: 0.35, grow: 2, dur: 380, rot: aim + Math.PI / 2 });
+      this.fx(ex, ey, 'anillo_amarillo', { scale: 0.28, grow: 1.8, dur: 380, rot: aim + Math.PI / 2 });
       this.burst(ex, ey, 'particulas', 8, { scale: 0.24, dist: [90, 220], dur: 520 });
     } else if (big) {
       this.fx(ex, ey, 'explosion', { scale: 0.38, dur: 180, popFrom: 0.85, popMs: 30, grow: 1.1, ...burst });
@@ -538,7 +543,8 @@ export default class GameScene extends Phaser.Scene {
   shards(x, y, dir, prefix, count, { scale = 0.45, tint, speed = [380, 760], spread = 1.35, gravity = 1700, life = 0.75, angle, keys: only } = {}) {
     const tex = this.textures.exists('fx') && this.textures.get('fx');
     if (!tex) return;
-    const keys = only ?? tex.getFrameNames().filter((n) => new RegExp(`^${prefix}_\d+$`).test(n));
+    const re = new RegExp(`^${prefix}_\\d+$`);
+    const keys = only ?? tex.getFrameNames().filter((n) => re.test(n));
     if (!keys.length) return;
     for (let i = 0; i < count; i++) {
       const a = (angle ?? (dir > 0 ? 0 : Math.PI)) + Phaser.Math.FloatBetween(-spread, spread) * (dir > 0 ? 1 : -1);
@@ -871,7 +877,7 @@ export default class GameScene extends Phaser.Scene {
     this.chainLast = -99;
     const anim = side ? ACCIONES.hurt[donde ?? (Math.random() < 0.5 ? 'cara' : 'cuerpo')] : null;
     if (this.pending) this.flushPending();
-    this.player.hurt(PLAYER.blinkTime, anim, side);
+    this.player.hurt(PLAYER.invulnAfterHit, anim, side);   // parpadea mientras es invulnerable
     this.cameras.main.shake(CAMERA.hurtShakeTime * 1000, CAMERA.hurtShake);
     sound.hurt();
     this.camHurt = CAMERA.hurtZoom;
@@ -1124,13 +1130,18 @@ export default class GameScene extends Phaser.Scene {
     cam.setZoom(zoom);
     // Inclinación dramática durante la cámara lenta
     const tiltTarget = slowCam || (this.powerCam && t < this.powerCam.contactAt) ? this.slowTilt : 0;
-    cam.rotation += (tiltTarget - cam.rotation) * (1 - Math.pow(slowCam ? 0.9 : 0.85, dt * 60));
-    cam.scrollX = this.camX;
+    this.camTilt = (this.camTilt || 0) + (tiltTarget - (this.camTilt || 0)) * (1 - Math.pow(slowCam ? 0.9 : 0.85, dt * 60));
+    // Flotación: vaivén suave, como de cámara en mano (ondas lentas de distinta frecuencia, con el reloj real)
+    const fl = CAMERA.float, ft = this.time.now / 1000 * fl.speed;
+    const wave = (a, b, c) => (Math.sin(ft * a + c) + 0.6 * Math.sin(ft * b + c * 2.3)) / 1.6;
+    cam.rotation = this.camTilt + Phaser.Math.DegToRad(fl.tilt * wave(0.31, 0.73, 2.1));
+    cam.scrollX = this.camX + fl.x * wave(0.43, 1.07, 0);
     // Mantiene fija la altura del pecho al hacer zoom, así los pies no se van de cuadro. En cámara lenta
     // (más zoom y franjas de cine) centra a Duki en la pantalla para que entre entero entre las franjas.
     this.slowBlend = (this.slowBlend || 0) + ((slowCam ? 1 : 0) - (this.slowBlend || 0)) * (1 - Math.pow(0.85, dt * 60));
     const normalY = (CAMERA.focusY - H / 2) * (1 - 1 / zoom);
-    cam.scrollY = Phaser.Math.Linear(normalY, (this.slowFocus ?? CAMERA.slowFocusY) - H / 2, this.slowBlend);
+    cam.scrollY = Phaser.Math.Linear(normalY, (this.slowFocus ?? CAMERA.slowFocusY) - H / 2, this.slowBlend)
+      + fl.y * wave(0.37, 0.91, 1.4);
   }
 
   // --- Efectos ---
@@ -1150,10 +1161,7 @@ export default class GameScene extends Phaser.Scene {
   }
 
   popup(x, y, text, color, size) {
-    const tx = this.add.text(x, y, text, {
-      fontFamily: '"Arial Black", Impact, sans-serif', fontSize: size + 'px', color,
-      stroke: '#0b0d14', strokeThickness: 8,
-    }).setOrigin(0.5).setDepth(15);
+    const tx = this.add.text(x, y, text, textStyle(size, color)).setOrigin(0.5).setDepth(15);
     this.tweens.add({ targets: tx, y: y - 70, alpha: 0, duration: 700, ease: 'Cubic.out', onComplete: () => tx.destroy() });
   }
 

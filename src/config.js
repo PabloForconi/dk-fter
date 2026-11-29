@@ -9,8 +9,39 @@ export function calcWidth() {
 }
 export const W = calcWidth();
 export const FLOOR_Y = 900;          // línea donde apoyan los pies
-export const HORIZON_Y = 760;        // donde termina la calle y empiezan los edificios
 export const PLAYER_X = W / 2;
+
+// Fondo: capas del PSD del usuario (tools/psd.mjs + tools/fondo.mjs → public/assets/fondos/<nombre>/)
+export const BACKGROUND = {
+  name: 'bg_01',
+  scale: 0.8,         // tamaño del arte en el juego (bg_01 es de 2117x1600): la pared queda como la del fondo viejo
+  // el cielo va aparte, más abajo para que se vea la luna (está arriba a la izquierda del dibujo, casi en el borde):
+  // 'top' es la altura del borde de arriba del cielo en el juego. Alrededor se completa espejado sin repetir la
+  // luna (ver drawSky en Background.js): mirrorUp px del PSD para arriba (sobre las columnas 'moon' de la luna,
+  // solo de a moonTop px, que no la tocan) y a la izquierda la franja de mirrorLeft px de antes de la luna.
+  sky: { layer: 'cielo', scale: 0.8, top: 100, mirrorUp: 400, mirrorLeft: 250, moon: [220, 380], moonTop: 30 },
+  groundLine: 1078,   // altura en el PSD donde termina la pared y empieza el piso...
+  groundY: 770,       // ...y donde cae en el juego (los pies están en FLOOR_Y)
+  // parallax de cada capa (scrollFactor: 0 = quieta, 1 = se mueve con la cámara) y su profundidad de dibujo
+  layers: {
+    cielo: [0.05, 0], ciudad_atras: [0.2, 1], ciudad_adelante: [0.4, 2], luz_2: [0.4, 2.1], luz_1: [0.4, 2.2],
+    arboles: [0.6, 2.5], pared: [0.8, 3], piso: [1, 4],   // el piso va inclinado: ver 'floor'
+  },
+  // de las copias espejadas de los costados, mostrar solo esta franja (px del PSD) pegada al borde:
+  // en la ciudad de adelante el obelisco está a 290 px del borde derecho y no tiene que repetirse
+  mirrorBand: { ciudad_adelante: 280 },
+  // el piso se inclina en perspectiva (va en franjas de 'strip' px del PSD): donde empieza la pared se mueve
+  // como ella (topSf), a la altura de los pies como los personajes (1) y más abajo, más rápido
+  floor: { layer: 'piso', topSf: 0.8, strip: 3 },
+  // reflectores: giran lento y al azar desde la punta fina (pivot, px del PSD), cada uno por su cuenta
+  // hasta 'amp' grados para cada lado del dibujo, tardando entre time[0] y time[1] s en cada vaivén
+  sway: { layers: { luz_1: [1503, 491], luz_2: [1509, 488] }, amp: 14, time: [2.5, 5.5] },
+};
+
+// Textos: Bangers (va incluida en el juego, BootScene la carga antes de crear cualquier texto)
+export const FONT = 'Bangers, "Arial Black", Impact, sans-serif';
+export const TEXT_STROKE = false;    // borde oscuro alrededor de las letras
+export const TEXT_SCALE = 1.3;       // agranda todos los textos (Bangers es angosta: al mismo tamaño se ve más chica)
 
 // Pivote en los pies (viene en meta.pivot del atlas; esto es por si falta)
 export const PIVOT_FALLBACK = { x: 0.3082, y: 0.9836 };
@@ -23,7 +54,7 @@ export const PLAYER = {
   scale: 1,
   lives: 3,
   invulnAfterHit: 0.8,   // segundos de invulnerabilidad después de recibir un golpe
-  blinkTime: 0.4,        // segundos de parpadeo con transparencia al recibir un golpe (más corto que la invulnerabilidad)
+  blink: false,          // parpadeo con transparencia durante la invulnerabilidad (apagado a pedido del usuario)
   blinkPeriod: 0.09,     // duración de cada parpadeo (prendido + apagado)
   // attackRange (alcance máximo, px desde el centro) se calcula al cargar: patada más larga + paso + medio enemigo.
 };
@@ -314,7 +345,15 @@ export const CHALLENGES = {
 // intro: tipo especial. La primera vez en la partida entra solo (se espera a que se vacíe la pantalla y no
 // aparece nadie más hasta derrotarlo): se aprende jugándolo, sin textos. Después nunca hay dos del mismo a la vez.
 export const ENEMY_TYPES = {
-  normal: { hp: [2, 3], speed: 300, attackTime: 0.42, color: 0xd1495b, scale: 1.0,  score: 100, unlockKills: 0,  weight: 6 },
+  // sprite: arte de ENEMY_SPRITES (los demás son siluetas placeholder). contactDist: desde dónde pega (por
+  // defecto ENEMY.contactDist); el zombie da un paso largo con el zarpazo y desde más cerca atravesaría a Duki.
+  // rush: false = el último tramo no lo corre (sigue caminando). El zombie va a 170 (antes 300): su caminata
+  // sincronizada con la traslación a 300 movía las piernas casi 5 veces más rápido que el video.
+  // approach: cómo se acerca cada uno (se sortea al aparecer, con estos pesos): walk camina hasta pegar, run
+  // corre desde que entra, walkRun entra caminando y desde runFrom px del centro corre (a runSpeed). Una vez que
+  // pegó o le pegaron, vuelve a acercarse solo caminando (corriendo levanta los brazos y quedaba mal)
+  normal: { hp: [2, 3], speed: 170, attackTime: 0.42, color: 0xd1495b, scale: 1.0,  score: 100, unlockKills: 0,  weight: 6, sprite: 'zombie1', contactDist: 270, rush: false,
+            approach: { walk: 0.5, run: 0.25, walkRun: 0.25 }, runSpeed: 750, runFrom: 800 },
   runner: { hp: [2, 2], speed: 580, attackTime: 0.32, color: 0xf6ae2d, scale: 0.92, score: 150, unlockKills: 5,  weight: 3 },
   feint:  { hp: [2, 3], speed: 340, attackTime: 0.36, color: 0xe86fd0, scale: 0.96, score: 200, unlockKills: 8,  weight: 2, intro: true, feints: [1, 2] },
   guard:  { hp: [3, 4], speed: 260, attackTime: 0.44, color: 0x3fa34d, scale: 1.05, score: 250, unlockKills: 14, weight: 2, intro: true, guard: true, guardHits: [2, 3] },
@@ -328,6 +367,55 @@ export const ENEMY_TYPES = {
   // El jefe no sale al azar (unlockKills Infinity): aparece cada BOSS.every muertes
   boss:    { hp: [40, 40], speed: 170, attackTime: 0.5, color: 0xb3001b, scale: 1.45, score: 3000, unlockKills: Infinity, weight: 0,
              guard: true, guardHits: [3, 3], guardOpen: 0.8, feints: [1, 2], armor: true, boss: true },
+};
+
+// Enemigos con arte: atlas armado con `node tools/build-atlas.mjs --sin-base --recortes anim/Zombies/acciones
+// --nombre zombie1` (cuadros de anim/Zombies, mirando a la derecha y con el mismo pivote que Duki) y qué animación
+// va en cada estado. Las animaciones avanzan con el tiempo del juego (cámara lenta, congelado al recibir un golpe).
+export const ENEMY_SPRITES = {
+  zombie1: {
+    anims: { idle: 'zombie1_espera', walk: 'zombie1_camina', run: 'zombie1_corre', attack: 'zombie1_ataque', hurt: 'zombie1_golpe', fly: 'zombie1_vuela' },
+    loops: ['zombie1_espera', 'zombie1_camina', 'zombie1_corre'],
+    hitFrame: 9,        // cuadro del zarpazo en el que pega (la garra llega a 340 px de los pies)
+    // Caminando avanza cuadro a cuadro lo que se corre el pie apoyado en el video (camina en el lugar), así el pie
+    // queda clavado en el piso: walkSteps[i] son los px que avanza al pasar del cuadro i al siguiente (el video
+    // repite cada pose 2 cuadros: 0, 6, 0, 6...). La animación se acelera según la velocidad del enemigo.
+    walkSteps: [0, -1, 0, 5, 0, 1, 0, 6, 0, 5, 0, 5, 0, 4, 0, 5, 0, 6, 0, 7, 0, 5, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 7,
+      0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 1],
+    runSpeed: 1450,     // corriendo casi siempre está en el aire: avanza parejo, y a 1x el video va a unos 1450 px/s
+    // Corrimiento (px) de cada animación respecto de la espera (cada video se encuadró por su cuenta), alineando
+    // la silueta entera: así arrancar a caminar, pasar a correr o salir volando no salta. Por los pies no sirve: la
+    // caminata va inclinada, con el torso adelante, y al atacar el cuerpo saltaba 60 px para atrás
+    offsets: { walk: -24, run: -48, fly: -12 },
+    // Empalmes: al pasar a 'attack' o 'idle' desde 'walk' o 'run', la nueva animación aparece donde coincide su
+    // silueta con el cuadro en curso (blend[nueva][anterior][cuadro] px, sobre el corrimiento de la anterior):
+    // se corre la posición del enemigo esos px (en pantalla no se mueve; deslizar el dibujo patinaba)
+    // Desde la caminata el zarpazo se alinea por las botas (no por la silueta: los pies cambiaban de lugar) y
+    // arranca solo en los cuadros del paso cuyas botas coinciden con las suyas (attackFrames: 24-45, 84-89% contra
+    // 47-80% en el resto) y si con los pies clavados queda entre contactDist - attackLate y contactDist + attackEarly
+    // (cada vuelta de la caminata avanza 134 px: casi siempre hay uno). El primero de la fila se acerca hasta
+    // contactDist - attackLate y, si llega ahí sin pasar por un cuadro bueno, ataca igual. Desde la carrera (casi
+    // siempre en el aire), por la silueta.
+    attackFrames: [24, 45],
+    attackEarly: 60,
+    attackLate: 50,
+    blend: {
+      attack: {
+        walk: [-36, -34, -48, -48, -40, -40, 12, 10, 6, 6, 2, 0, -4, -4, -8, -8, -14, -14, -24, -24, -42, -42, -24, -24, 30, 30,
+          26, 26, 20, 20, 14, 14, 8, 8, 2, 0, -6, -6, -10, -10, -16, -16, -22, -22, -28, -28, -32, -32, -36],
+        run: [36, 40, 16, 32, 36, 40, 36, 36, 40, 12, 8, 36, 40, 32, 8, 36, 40, 28, 28, 16, 36, 40, 36, 12],
+      },
+      idle: {
+        walk: [24, 24, 24, 24, 28, 28, 20, 20, 20, 20, 20, 20, 16, 16, 16, 16, 28, 28, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
+          32, 32, 28, 28, 20, 20, 20, 20, 8, 8, 4, 4, 4, 4, 32, 32, 28, 28, 28, 28, 24],
+      },
+    },
+    hurtSpeed: 2,       // recibir golpe, acelerado (el aturdimiento dura ENEMY.hurtTime)
+    // Al morir: en el video sale volando y nunca cae (desde el cuadro 10 queda acostado 140-185 px sobre el piso).
+    // En el juego la caída termina en landFrame, con el cuerpo bajado 'ground' px para que quede tirado en el
+    // piso; ahí la animación se queda quieta y se desvanece
+    fly: { landFrame: 19, ground: 145 },
+  },
 };
 
 // La dificultad sube con la cantidad de enemigos derrotados.
@@ -353,6 +441,9 @@ export const SCORE = {
 };
 
 export const CAMERA = {
+  // Flotación: vaivén suave y continuo de toda la cámara, como en mano (px de costado y de arriba abajo, grados de
+  // inclinación; speed acelera o frena las ondas). x/y/tilt en 0 la apaga
+  float: { x: 12, y: 8, tilt: 0.6, speed: 1.9 },
   shift: 70,          // cuánto se corre la cámara hacia el lado del ataque (genera el parallax)
   shiftLerp: 0.07,
   idleReturn: 1.2,    // segundos sin tocar para volver al centro
