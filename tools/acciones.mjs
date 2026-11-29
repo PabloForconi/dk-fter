@@ -2,17 +2,18 @@
 // arranca en la guardia, hace el movimiento y termina de vuelta en la guardia (sin cuadros quietos de más).
 // Para las que son loop (la guardia quieta) busca el tramo que mejor empalma el último cuadro con el primero.
 // Además saca los cuadros repetidos y los quietos largos (lista 'cuadros').
-// Escribe desde/hasta/cuadros en anim/recortes/nombres.json (salvo las que tengan "fijo": true, que se respetan).
+// Escribe desde/hasta/cuadros en tools/nombres/duki.json (salvo las que tengan "fijo": true, que se respetan).
 // Uso: node tools/acciones.mjs --cortes CARPETA [--solo clave_o_accion,...]   (carpeta con los cuadros del video entero, de `npm run recortar`)
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
+import { NOMBRES_DUKI } from './rutas.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const cortes = opt('cortes');
 if (!cortes) { console.log('Uso: node tools/acciones.mjs --cortes CARPETA'); process.exit(1); }
-const file = opt('nombres', 'anim/recortes/nombres.json');   // --nombres: otra lista (anim/Zombies/nombres.json)
+const file = opt('nombres', NOMBRES_DUKI);   // --nombres: otra lista (tools/nombres/zombie1.json)
 const info = JSON.parse(fs.readFileSync(file, 'utf8'));
 
 const SW = 96, SH = 86;          // los cuadros se comparan achicados

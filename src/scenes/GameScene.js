@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import {
   W, H, FLOOR_Y, PLAYER_X, PLAYER, ANIM_FPS, COMBO, STRIKES, CHAINS, FINISHERS, ACCIONES, FX, ENEMY, ENEMY_TYPES, DIFFICULTY, SCORE, CAMERA, POWER, HEAVY, RAGE,
-  SPAM, PERFECT, GRAB, BOTTLE, BYSTANDER, SELFIE, BOSS, WAVE, CHALLENGES,
+  SPAM, PERFECT, GRAB, BOTTLE, BYSTANDER, SELFIE, BOSS, WAVE, CHALLENGES, POPUP,
 } from '../config.js';
 import { sound } from '../systems/Audio.js';
 import { textStyle } from '../systems/Text.js';
@@ -64,6 +64,34 @@ export default class GameScene extends Phaser.Scene {
 
   now() { return this.time.now / 1000; }
 
+  // Para Enemy: cuenta las apariciones de cada tipo en la partida (devuelve el número de este, desde 1)
+  countSpawn(key) { this.spawnCounts ??= {}; return (this.spawnCounts[key] = (this.spawnCounts[key] ?? 0) + 1); }
+  // Cuántos de este tipo vienen caminando al principio: se sortea una vez por partida entre [mín, máx]
+  firstWalkers(key, [a, b]) { this.walkersFirst ??= {}; return (this.walkersFirst[key] ??= Phaser.Math.Between(a, b)); }
+  // Cómo se acerca el siguiente de este tipo: de una bolsa con todas las formas mezcladas; cuando se vacía se vuelve
+  // a llenar (sin repetir seguida la última). Así cada pocas apariciones se ven todas
+  nextApproach(key, all) {
+    this.approachBags ??= {};
+    let bag = this.approachBags[key];
+    if (!bag?.length) {
+      const last = bag?.last;
+      bag = Phaser.Utils.Array.Shuffle([...all]);
+      if (bag.length > 1 && bag[bag.length - 1] === last) bag.unshift(bag.pop());
+      this.approachBags[key] = bag;
+    }
+    const a = bag.pop();
+    bag.last = a;
+    return a;
+  }
+
+  // Dibujo del siguiente de este tipo: se alternan en orden (el primero de la partida, al azar)
+  nextLook(key, looks) {
+    this.lookTurn ??= {};
+    const i = (this.lookTurn[key] ??= Phaser.Math.Between(0, looks.length - 1));
+    this.lookTurn[key] = (i + 1) % looks.length;
+    return looks[i % looks.length];
+  }
+
   resetRun() {
     for (const e of this.enemies) e.destroy();
     this.enemies = [];
@@ -78,8 +106,13 @@ export default class GameScene extends Phaser.Scene {
     this.game.events.emit('boss', null);
     this.wave = 1;
     this.setWaveTint(null);
+    this.spawnCounts = {};   // cuántos de cada tipo aparecieron en la partida (Enemy: los primeros vienen caminando)
+    this.lookTurn = {};      // a qué dibujo le toca a cada tipo (se alternan)
+    this.walkersFirst = {};
+    this.approachBags = {};  // formas de acercarse que quedan en la bolsa de cada tipo
     this.selfieReadyAt = 0;
     this.celebrateUntil = 0;
+    this.festejoUntil = 0;    // mientras Duki festeja no se puede cortar (ni tocar ni poder) y no le pegan
     this.lastKillAt = { [-1]: -99, [1]: -99 };   // última muerte de cada lado (respiro para no pegarle al fan)
     this.curStreak = 0;
     this.introduced = new Set();   // tipos especiales que ya se presentaron en esta partida
@@ -131,6 +164,8 @@ export default class GameScene extends Phaser.Scene {
     if (this.mode !== 'playing' || side === 0) return;
 
     if (this.finisherActive) return;
+    // Festejando no se corta
+    if (t < this.festejoUntil) return;
     // Trastabillando (por errar seguido) no se puede pegar
     if (t < this.stumbleUntil) return;
     // Agarrado: cada toque (de cualquier lado) suma para zafar
@@ -316,7 +351,7 @@ export default class GameScene extends Phaser.Scene {
 
   // Poder: patada giratoria completa en cámara lenta que vuela a todos los enemigos en pantalla
   tryPower() {
-    if (this.mode !== 'playing' || this.power < 1 || this.finisherActive) return false;
+    if (this.mode !== 'playing' || this.power < 1 || this.finisherActive || this.now() < this.festejoUntil) return false;
     const t = this.now();
     this.flushPending();
     if (this.grab) this.endGrab();
@@ -362,7 +397,7 @@ export default class GameScene extends Phaser.Scene {
     const ring = this.add.circle(this.player.sprite.x, FLOOR_Y - 200, 60).setStrokeStyle(18, 0xffd166, 1).setDepth(12);
     this.tweens.add({ targets: ring, scale: 14, alpha: 0, duration: 600, ease: 'Cubic.out', onComplete: () => ring.destroy() });
     this.cameras.main.shake(450, 0.02);
-    this.popup(PLAYER_X, FLOOR_Y - 540, victims.length > 1 ? '¡PODER x' + victims.length + '!' : '¡PODER!', '#ffd166', 72);
+    this.announce(victims.length > 1 ? '¡PODER x' + victims.length + '!' : '¡PODER!', 72);
     this.game.events.emit('powerBlast');
     this.emitHud();
   }
@@ -425,7 +460,7 @@ export default class GameScene extends Phaser.Scene {
     this.camPunch = CAMERA.punchZoom * (strike.slow ? 3 : big ? 2.2 : heavy ? 1.6 : 1);
     if (big) this.cameras.main.shake(strike.slow ? 220 : 160, strike.heavy ? 0.007 : 0.01);
     else if (heavy) this.cameras.main.shake(90, 0.004);
-    if (strike.finisher) this.popup(PLAYER_X, FLOOR_Y - 520, victims.length > 1 ? '¡REMATE x' + victims.length + '!' : '¡REMATE!', '#ff7aa8', 64);
+    if (strike.finisher) this.announce(victims.length > 1 ? 'FINISH x' + victims.length + '!' : 'FINISH!', 64);
     if (second && target.alive) {
       target.locked = true;
       const wait = (strike.contactFrame2 - strike.contactFrame) / (ANIM_FPS * strike.recoverSpeed);
@@ -510,10 +545,15 @@ export default class GameScene extends Phaser.Scene {
   }
 
   // Punta del golpe en el mundo: el punto más adelantado (puño o pie) del cuadro actual de Duki.
-  // Se calcula una vez por cuadro leyendo sus píxeles y se guarda.
+  // Viene precalculada (duki_puntas.json, de tools/puntas.mjs): leer los píxeles acá obliga al navegador a
+  // decodificar la página entera del atlas (~300 ms, el juego se trababa). Solo si falta un cuadro se lee y se guarda.
   strikeTip() {
     const sp = this.player.sprite, fr = sp.frame;
-    this.tips ??= new Map();
+    if (!this.tips) {
+      this.tips = new Map();
+      const pre = this.cache.json.get('duki_puntas') ?? {};
+      for (const [name, p] of Object.entries(pre)) this.tips.set(name, p ? { x: p[0], y: p[1] } : null);
+    }
     let tip = this.tips.get(fr.name);
     if (tip === undefined) {
       tip = null;
@@ -645,7 +685,7 @@ export default class GameScene extends Phaser.Scene {
     this.bump('perfects');
     sound.perfect();
     this.freezeUntil = this.now() + CAMERA.hitstop * 2.5;
-    this.popup(target.x, FLOOR_Y - 560, '¡PERFECTO!', '#9cff57', 48);
+    this.popup(target.x, FLOOR_Y - 560, 'CRITICAL!', '#9cff57', 48);
     this.fx(target.x - target.side * 40, FLOOR_Y - 280 * target.type.scale, 'destello_amarillo', { scale: 0.38, grow: 1.3, dur: 420, spin: true, turn: Math.PI });
   }
 
@@ -660,7 +700,7 @@ export default class GameScene extends Phaser.Scene {
       this.addPower(1);
       this.game.events.emit('boss', null);
       sound.boss(true);
-      this.popup(PLAYER_X, FLOOR_Y - 600, '¡JEFE DERROTADO!', '#ffd166', 70);
+      this.announce('¡JEFE DERROTADO!', 70);
       this.spawnTimer = Math.max(this.spawnTimer, this.celebrate() + WAVE.rest);
     }
     if (this.kills % BOSS.every === 0) this.bossPending = true;
@@ -743,7 +783,7 @@ export default class GameScene extends Phaser.Scene {
     this.score = Math.max(0, this.score - BYSTANDER.scoreLoss);
     sound.innocent();
     this.cameras.main.shake(150, 0.006);
-    this.popup(b.x, FLOOR_Y - 520, '¡ERA UN FAN!', '#ff3c5a', 48);
+    if (BYSTANDER.texts) this.popup(b.x, FLOOR_Y - 520, '¡ERA UN FAN!', '#ff3c5a', 48);
     // Te cuesta una vida (como un golpe recibido); al de la selfie no, solo te quedás sin la foto
     if (BYSTANDER.lifeLoss && !b.selfie) this.enemyStrikes(null);
   }
@@ -764,8 +804,22 @@ export default class GameScene extends Phaser.Scene {
     sound.shutter();
     sound.heart();
     this.cameras.main.flash(120, 255, 255, 255);
-    this.popup((PLAYER_X + b.x) / 2, FLOOR_Y - 540, '+1 VIDA', '#ff3c5a', 52);
+    this.heartPop();
     this.emitHud();
+  }
+
+  // +1 vida: un corazón (como los de arriba a la izquierda) que aparece sobre la cabeza de Duki con un rebote,
+  // sube y se desvanece. Sin texto
+  heartPop() {
+    const x = this.player.sprite.x, y = FLOOR_Y - 470 * PLAYER.scale;
+    const g = this.add.graphics({ x, y }).setDepth(15).setScale(0);
+    g.fillStyle(0xff3c5a, 1);
+    g.fillCircle(-14, -8, 17).fillCircle(14, -8, 17);
+    g.fillTriangle(-30, -2, 30, -2, 0, 30);
+    g.fillStyle(0xffffff, 0.55).fillCircle(-18, -12, 6);   // brillo
+    this.tweens.add({ targets: g, scale: 1.3, duration: 260, ease: 'Back.out' });
+    this.tweens.add({ targets: g, y: y - 110, duration: 1100, delay: 200, ease: 'Sine.out' });
+    this.tweens.add({ targets: g, alpha: 0, duration: 400, delay: 900, onComplete: () => g.destroy() });
   }
 
   // Agarrador: si su golpe conecta te agarra (si sos invulnerable, falla)
@@ -777,7 +831,7 @@ export default class GameScene extends Phaser.Scene {
     enemy.startGrab();
     sound.grab();
     this.cameras.main.shake(150, 0.008);
-    this.popup(enemy.x, FLOOR_Y - 520, '¡AGARRE!', '#ff7aa8', 50);
+    this.announce('¡AGARRE!', 50);
     this.game.events.emit('grab', { taps: 0, need: GRAB.taps });
   }
 
@@ -796,7 +850,7 @@ export default class GameScene extends Phaser.Scene {
     this.player.strike(esc, esc.contactTime);
     sound.escape();
     this.bump('escapes');
-    this.popup(PLAYER_X, FLOOR_Y - 520, '¡ZAFASTE!', '#9cff57', 52);
+    this.announce('¡ZAFASTE!', 52);
     if (e.alive) {
       this.hitEnemy(e, { ...esc, damage: GRAB.throwDamage }, 0);
       if (e.alive) e.pushBack(220, 200);
@@ -805,7 +859,8 @@ export default class GameScene extends Phaser.Scene {
   }
 
   // Festejo (jefe derrotado, oleada nueva): si no hay enemigos cerca, cuando termina el golpe (o el remate en
-  // cámara lenta) Duki festeja completo y se queda en la pose final un momento. Un toque lo corta.
+  // cámara lenta) Duki festeja completo y se queda en la pose final un momento. No se puede cortar: mientras dura
+  // los toques y el poder no hacen nada, y no le pegan (festejoUntil).
   // Devuelve cuántos segundos dura todo (0 si no festeja), para que el cartel y los enemigos esperen.
   celebrate() {
     const F = ACCIONES.festejo, t = this.now();
@@ -818,6 +873,8 @@ export default class GameScene extends Phaser.Scene {
       if (this.enemies.some((e) => e.alive && e.dist() < F.clearDist)) return;
       if (this.pending) this.flushPending();
       this.player.celebrate();
+      this.festejoUntil = this.now() + dur + F.hold;
+      this.invulnUntil = Math.max(this.invulnUntil, this.festejoUntil + 0.3);
     });
     this.celebrateUntil = t + delay + dur + F.hold + WAVE.rest;   // ni el jefe ni las presentaciones entran antes del respiro
     return delay + dur + F.hold;
@@ -1160,9 +1217,22 @@ export default class GameScene extends Phaser.Scene {
     }
   }
 
+  // Cartel que sale al pegar (¡REMATE!, puntos...): los textos en blanco y los números en amarillo (POPUP en config.js;
+  // el color que se pasa ya no se usa). Aparece con un saltito, sube despacio, se queda legible y recién al final se va
+  // Cartel de la jugada (¡REMATE!, ¡PODER!...): lo muestra UIScene arriba al centro, fuera del zoom de la cámara
+  announce(text, size) { this.game.events.emit('announce', text, size); }
+
   popup(x, y, text, color, size) {
-    const tx = this.add.text(x, y, text, textStyle(size, color)).setOrigin(0.5).setDepth(15);
-    this.tweens.add({ targets: tx, y: y - 70, alpha: 0, duration: 700, ease: 'Cubic.out', onComplete: () => tx.destroy() });
+    // en cámara lenta solo queda el cartel de la jugada (FINISH!...): los demás no salen
+    if (this.now() < this.slowUntil || this.powerCam) return;
+    const num = /^[+\-]?\d/.test(text);
+    // si quedaría arriba de lo que muestra la cámara (zoom de la cámara lenta), se baja hasta que entre
+    const view = this.cameras.main.worldView;
+    if (view.height > 0) y = Math.max(y, view.y + size * 0.9);
+    const tx = this.add.text(x, y, text, textStyle(size, num ? POPUP.number : POPUP.text)).setOrigin(0.5).setDepth(15).setScale(0.6);
+    this.tweens.add({ targets: tx, scale: 1, duration: 160, ease: 'Back.out' });
+    this.tweens.add({ targets: tx, y: y - POPUP.rise, duration: POPUP.time * 1000, ease: 'Sine.out' });
+    this.tweens.add({ targets: tx, alpha: 0, delay: (POPUP.time - POPUP.fade) * 1000, duration: POPUP.fade * 1000, onComplete: () => tx.destroy() });
   }
 
   hud() {

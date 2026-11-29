@@ -4,15 +4,15 @@
 // Uso: npm run recortar -- <video> <nombre> [opciones]
 //   --desde N / --hasta N   cuadros a usar (a 24 fps; --hasta incluido). Por defecto, todo el video.
 //   --cuadros 3,4,6,6,9     lista exacta de cuadros del video (pueden repetirse)
-//   --accion NOMBRE         usa el video, el nombre y los cuadros de anim/recortes/nombres.json
+//   --accion NOMBRE         usa el video, el nombre y los cuadros de tools/nombres/duki.json
 //                           (npm run recortar -- --accion jab); --nombre OTRO le cambia el nombre de salida
-//   --nombres ARCHIVO       otra lista para --accion (los zombies: anim/Zombies/nombres.json, con 'video' y 'opciones')
+//   --nombres ARCHIVO       otra lista para --accion (los zombies: tools/nombres/zombie1.json, con 'video' y 'opciones')
 //   --ref N                 cuadro donde se mide el tamaño del personaje (por defecto --desde)
 //   --alto PX               alto del personaje en ese cuadro, en el atlas (por defecto 405, como el idle)
 //   --escala X              escala fija (ignora --alto); útil para que varias tomas queden iguales
 //   --lienzo K              tamaño del cuadro respecto del atlas viejo (477x428); por defecto 1.5, para que
 //                           entren pasos y saltos (los cuadros se recortan al empaquetar, no ocupa más)
-//   --out CARPETA           por defecto anim/recortes
+//   --out CARPETA           por defecto material/_trabajo/duki
 //   --previa ARCHIVO.webp   guarda una vista previa animada (con el número de cada cuadro)
 //   --sinpng                no guarda los cuadros (solo la vista previa)
 //   --espejar               da vuelta el video (los enemigos de Magnific miran a la izquierda; en el atlas todo mira
@@ -24,8 +24,9 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import ffmpeg from 'ffmpeg-static';
 import sharp from 'sharp';
+import { NOMBRES_DUKI, CUADROS_DUKI, buscarVideo, claveVideo } from './rutas.mjs';
 
-// ---- tamaño del atlas actual (anim/prototipo2) ----
+// ---- tamaño del atlas viejo (material/_viejo/prototipo2) ----
 // El cuadro puede ser más grande (--lienzo) mientras el pivote quede en la misma proporción:
 // el juego usa el pivote como fracción del cuadro, así que los pies quedan en el mismo lugar.
 const PIVOT = { x: 0.3082, y: 0.9836 };
@@ -59,31 +60,28 @@ const flag = (k) => args.includes('--' + k);
 const valued = new Set(['desde', 'hasta', 'ref', 'alto', 'escala', 'out', 'lienzo', 'previa', 'cuadros', 'accion', 'nombre', 'nombres']);
 const pos = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && valued.has(args[i - 1].slice(2))));
 let [video, name] = pos;
-// --accion NOMBRE: toma video, nombre y cuadros de anim/recortes/nombres.json (lo que eligió tools/acciones.mjs)
+// --accion NOMBRE: toma video, nombre y cuadros de tools/nombres/duki.json (lo que eligió tools/acciones.mjs)
 let list = opt('cuadros') ? opt('cuadros').split(',').map(Number) : null;
-// --nombres ARCHIVO: otra lista de videos (por defecto la de Duki); los videos se buscan al lado del archivo
-// (o en 'video' de cada entrada), y las 'opciones' de la entrada se agregan a las de la línea de comandos
-const NOMBRES = opt('nombres', 'anim/recortes/nombres.json');
+// --nombres ARCHIVO: otra lista de videos (por defecto la de Duki); los videos se buscan en material/, en cualquier
+// subcarpeta (por 'video' de cada entrada o por su clave), y las 'opciones' de la entrada se agregan a las de la línea de comandos
+const NOMBRES = opt('nombres', NOMBRES_DUKI);
 let ACCION = null;
 if (opt('accion')) {
   const v = JSON.parse(fs.readFileSync(NOMBRES, 'utf8')).videos.find((v) => v.accion === opt('accion'));
   if (!v) throw new Error('No hay ninguna acción "' + opt('accion') + '" en ' + NOMBRES);
-  const dirs = v.video ? [path.dirname(NOMBRES)] : ['anim', 'anim/Duki'];
-  const match = (f) => (v.video ? f === v.video
-    : f.startsWith('magnific_') && f.replace('magnific_', '').replace('-static-locked-off-camera', '').replace(/\.\w+$/, '') === v.clave);
-  const dir = dirs.find((d) => fs.existsSync(d) && fs.readdirSync(d).some(match));
-  if (!dir) throw new Error('No encontré el video de ' + v.clave + ' en ' + dirs.join(' ni '));
-  video = path.join(dir, fs.readdirSync(dir).find(match)); name = opt('nombre', v.accion);
+  video = buscarVideo((f) => (v.video ? f === v.video : f.startsWith('magnific_') && claveVideo(f) === v.clave));
+  if (!video) throw new Error('No encontré el video de ' + v.clave + ' en material/');
+  name = opt('nombre', v.accion);
   list = v.cuadros || Array.from({ length: v.hasta - v.desde + 1 }, (_, i) => v.desde + i);
   args.push(...(v.opciones ?? []));
   ACCION = v;
 }
-// Efectos dibujados en el video (en anim/recortes/nombres.json): "estela": true los deja blancos y semitransparentes;
+// Efectos dibujados en el video (en tools/nombres/duki.json): "estela": true los deja blancos y semitransparentes;
 // "efecto": "quitar" los borra (queda solo el personaje: la parte más grande, sin lo claro pegado al fondo)
 const ENTRY = ACCION ?? (() => {
   try {
-    const clave = path.basename(video || '').replace('magnific_', '').replace('-static-locked-off-camera', '').replace(/\.\w+$/, '');
-    return JSON.parse(fs.readFileSync('anim/recortes/nombres.json', 'utf8')).videos.find((v) => v.clave === clave) || {};
+    const clave = claveVideo(video || '');
+    return JSON.parse(fs.readFileSync(NOMBRES_DUKI, 'utf8')).videos.find((v) => v.clave === clave) || {};
   } catch { return {}; }
 })();
 const QUITAR = flag('quitar-efecto') || ENTRY.efecto === 'quitar';
@@ -99,7 +97,7 @@ const LIENZO = +opt('lienzo', 1.5);
 const SRC_W = Math.round(477 * LIENZO), SRC_H = Math.round(428 * LIENZO);
 const from = list ? Math.min(...list) : +opt('desde', 0), to = list ? Math.max(...list) : +opt('hasta', 1e9);
 const ref = +opt('ref', list ? list[0] : from);
-const outDir = path.join(opt('out', 'anim/recortes'), name);
+const outDir = path.join(opt('out', CUADROS_DUKI), name);
 
 // Lee los cuadros del video de a uno (RGB) y llama a fn(rgb, índice)
 function frames(fn) {

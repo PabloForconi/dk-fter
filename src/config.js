@@ -4,7 +4,8 @@ export const H = 1080;
 // El ancho se adapta a la proporción de la pantalla: 1920 en 16:9 y más ancho en celulares,
 // así el juego ocupa todo el ancho (sin franjas negras) y las dos mitades para tocar llegan al borde.
 export function calcWidth() {
-  const aspect = typeof window !== 'undefined' ? window.innerWidth / window.innerHeight : 16 / 9;
+  let aspect = typeof window !== 'undefined' ? window.innerWidth / window.innerHeight : 16 / 9;
+  if (!Number.isFinite(aspect)) aspect = 16 / 9;   // ventana de 0x0 (pestaña oculta): si no, W sale NaN
   return Math.round(H * Math.min(2.4, Math.max(16 / 9, aspect)));
 }
 export const W = calcWidth();
@@ -14,13 +15,14 @@ export const PLAYER_X = W / 2;
 // Fondo: capas del PSD del usuario (tools/psd.mjs + tools/fondo.mjs → public/assets/fondos/<nombre>/)
 export const BACKGROUND = {
   name: 'bg_01',
-  scale: 0.8,         // tamaño del arte en el juego (bg_01 es de 2117x1600): la pared queda como la del fondo viejo
+  scale: 0.52,        // tamaño del arte en el juego (bg_01 es de 3344x2304): la pared (280 px) mide en pantalla lo mismo que
+  //                     la del fondo anterior (182 px a 0.8)
   // el cielo va aparte, más abajo para que se vea la luna (está arriba a la izquierda del dibujo, casi en el borde):
   // 'top' es la altura del borde de arriba del cielo en el juego. Alrededor se completa espejado sin repetir la
   // luna (ver drawSky en Background.js): mirrorUp px del PSD para arriba (sobre las columnas 'moon' de la luna,
   // solo de a moonTop px, que no la tocan) y a la izquierda la franja de mirrorLeft px de antes de la luna.
-  sky: { layer: 'cielo', scale: 0.8, top: 100, mirrorUp: 400, mirrorLeft: 250, moon: [220, 380], moonTop: 30 },
-  groundLine: 1078,   // altura en el PSD donde termina la pared y empieza el piso...
+  sky: { layer: 'cielo', scale: 0.52, top: 40, mirrorUp: 400, mirrorLeft: 400, moon: [420, 620], moonTop: 60 },
+  groundLine: 1554,   // altura en el PSD donde termina la pared y empieza el piso...
   groundY: 770,       // ...y donde cae en el juego (los pies están en FLOOR_Y)
   // parallax de cada capa (scrollFactor: 0 = quieta, 1 = se mueve con la cámara) y su profundidad de dibujo
   layers: {
@@ -28,14 +30,15 @@ export const BACKGROUND = {
     arboles: [0.6, 2.5], pared: [0.8, 3], piso: [1, 4],   // el piso va inclinado: ver 'floor'
   },
   // de las copias espejadas de los costados, mostrar solo esta franja (px del PSD) pegada al borde:
-  // en la ciudad de adelante el obelisco está a 290 px del borde derecho y no tiene que repetirse
-  mirrorBand: { ciudad_adelante: 280 },
+  // en la ciudad de adelante el obelisco está a ~430 px del borde derecho y no tiene que repetirse
+  mirrorBand: { ciudad_adelante: 420 },
   // el piso se inclina en perspectiva (va en franjas de 'strip' px del PSD): donde empieza la pared se mueve
   // como ella (topSf), a la altura de los pies como los personajes (1) y más abajo, más rápido
-  floor: { layer: 'piso', topSf: 0.8, strip: 3 },
+  floor: { layer: 'piso', topSf: 0.8, strip: 4 },
   // reflectores: giran lento y al azar desde la punta fina (pivot, px del PSD), cada uno por su cuenta
   // hasta 'amp' grados para cada lado del dibujo, tardando entre time[0] y time[1] s en cada vaivén
-  sway: { layers: { luz_1: [1503, 491], luz_2: [1509, 488] }, amp: 14, time: [2.5, 5.5] },
+  // (las luces son las del fondo anterior, agrandadas y puestas sobre el techo del edificio de al lado del obelisco)
+  sway: { layers: { luz_1: [2440, 675], luz_2: [2449, 670] }, amp: 14, time: [2.5, 5.5] },
 };
 
 // Textos: Bangers (va incluida en el juego, BootScene la carga antes de crear cualquier texto)
@@ -261,7 +264,32 @@ export const BOTTLE = {
 };
 
 // Fans que cruzan a sacarse una foto: no hay que pegarles (castiga tocar a ciegas)
+// Sombras en el piso (systems/Shadow.js): [ancho, alto, opacidad], centradas entre los pies (medido de los cuadros:
+// Duki en guardia pisa de -127 a +126 px del pivote, el fan de -49 a +40, los zombies, según la animación: spr.feet)
+export const SHADOWS = {
+  soft: false,              // difuminado en el borde (apagado mientras se miden; al final se prende)
+  duki: [274, 26, 0.75],
+  dukiExtra: 21,            // la sombra de Duki: ancho de lo que toca el piso + esto (en guardia: 253 + 21 = 274)
+  dukiMin: 160,             // nunca más angosta (parado en un pie)
+  dukiFollow: 14,           // va hacia los pies del cuadro a este ritmo (1/s)
+  dukiAirHeight: 450,       // en el aire se achica y aclara: a esta altura llegaría a nada...
+  dukiAirMin: 0.35,         // ...pero no baja de esta proporción
+  fan: [116, 26, 0.7],
+  fanX: -3,                 // centro de la sombra del fan (px desde el pivote, hacia donde mira)
+  y: -7,                    // centro de las sombras: un poco arriba de la línea del piso (medido por el usuario)
+  enemy: [190, 36, 0.65],   // por type.scale (los zombies con arte traen su ancho y alto en ENEMY_SPRITES: shadow)
+  follow: 8,                // los zombies con arte: la sombra va hacia los pies de la animación (spr.feet) a este ritmo (1/s)
+};
+
+// Carteles que salen al pegar (GameScene.popup): textos en blanco, números (puntos) en amarillo saturado. Duran
+// 'time' s subiendo 'rise' px, y se desvanecen recién en los últimos 'fade' s (antes se iban en 0,7 s y no se leían)
+// Los de la jugada (¡REMATE!, ¡PODER!, ¡AGARRE!...) van en la pantalla (UIScene), arriba al centro a announceY del alto:
+// en el juego, el zoom de la cámara lenta los cortaba
+export const POPUP = { text: '#ffffff', number: '#ffd400', time: 1.4, fade: 0.45, rise: 90, announceY: 0.3,
+  hudOut: 0.15, hudIn: 0.45 };   // en cámara lenta la interfaz se esconde en hudOut s y vuelve en hudIn s
+
 export const BYSTANDER = {
+  texts: false,          // "¡EY!" sobre el fan y "¡ERA UN FAN!" al pegarle (sacados por ahora, a pedido del usuario)
   fromKills: 5,
   chance: 0.04,          // probabilidad normal en cada aparición (como mucho uno cada 'cooldown' s)
   cooldown: 20,
@@ -294,7 +322,7 @@ export const SELFIE = {
   maxWait: 16,           // si nunca te sacás de encima a los enemigos, se va sin foto
   rushSpeed: 1100,
   selfieDist: 175,       // dónde se para al lado de Duki
-  selfieTime: 0.9,       // la foto sale a la mitad
+  selfieTime: 1.4,       // la foto sale a la mitad (con arte, la animación de la selfie dura esto)
 };
 
 // Jefe cada 'every' muertes (más vida cada vez). Mientras está, aparecen menos enemigos.
@@ -345,15 +373,19 @@ export const CHALLENGES = {
 // intro: tipo especial. La primera vez en la partida entra solo (se espera a que se vacíe la pantalla y no
 // aparece nadie más hasta derrotarlo): se aprende jugándolo, sin textos. Después nunca hay dos del mismo a la vez.
 export const ENEMY_TYPES = {
-  // sprite: arte de ENEMY_SPRITES (los demás son siluetas placeholder). contactDist: desde dónde pega (por
-  // defecto ENEMY.contactDist); el zombie da un paso largo con el zarpazo y desde más cerca atravesaría a Duki.
+  // sprite: arte de ENEMY_SPRITES (los demás son siluetas placeholder); con una lista, cada uno sortea su dibujo.
+  // contactDist: desde dónde pega (por defecto ENEMY.contactDist; cada dibujo puede traer el suyo): el zombie alto
+  // da un paso largo con el zarpazo y desde más cerca atravesaría a Duki.
   // rush: false = el último tramo no lo corre (sigue caminando). El zombie va a 170 (antes 300): su caminata
   // sincronizada con la traslación a 300 movía las piernas casi 5 veces más rápido que el video.
   // approach: cómo se acerca cada uno (se sortea al aparecer, con estos pesos): walk camina hasta pegar, run
   // corre desde que entra, walkRun entra caminando y desde runFrom px del centro corre (a runSpeed). Una vez que
   // pegó o le pegaron, vuelve a acercarse solo caminando (corriendo levanta los brazos y quedaba mal)
-  normal: { hp: [2, 3], speed: 170, attackTime: 0.42, color: 0xd1495b, scale: 1.0,  score: 100, unlockKills: 0,  weight: 6, sprite: 'zombie1', contactDist: 270, rush: false,
-            approach: { walk: 0.5, run: 0.25, walkRun: 0.25 }, runSpeed: 750, runFrom: 800 },
+  normal: { hp: [2, 3], speed: 170, attackTime: 0.42, color: 0xd1495b, scale: 1.0,  score: 100, unlockKills: 0,  weight: 6, sprite: ['zombie1', 'zombie2'], contactDist: 270, rush: false,
+            approach: { walk: 0.5, run: 0.25, walkRun: 0.25 }, runSpeed: 750, runFrom: 800,
+            // los primeros 2 o 3 de la partida vienen caminando (para aprender); después salen de una bolsa
+            // (approachBag): cada tres, uno de cada forma en orden mezclado, así la variedad aparece enseguida
+            firstWalkers: [2, 3], approachBag: ['walk', 'run', 'walkRun'] },
   runner: { hp: [2, 2], speed: 580, attackTime: 0.32, color: 0xf6ae2d, scale: 0.92, score: 150, unlockKills: 5,  weight: 3 },
   feint:  { hp: [2, 3], speed: 340, attackTime: 0.36, color: 0xe86fd0, scale: 0.96, score: 200, unlockKills: 8,  weight: 2, intro: true, feints: [1, 2] },
   guard:  { hp: [3, 4], speed: 260, attackTime: 0.44, color: 0x3fa34d, scale: 1.05, score: 250, unlockKills: 14, weight: 2, intro: true, guard: true, guardHits: [2, 3] },
@@ -369,14 +401,15 @@ export const ENEMY_TYPES = {
              guard: true, guardHits: [3, 3], guardOpen: 0.8, feints: [1, 2], armor: true, boss: true },
 };
 
-// Enemigos con arte: atlas armado con `node tools/build-atlas.mjs --sin-base --recortes anim/Zombies/acciones
-// --nombre zombie1` (cuadros de anim/Zombies, mirando a la derecha y con el mismo pivote que Duki) y qué animación
+// Enemigos con arte: atlas armado con `node tools/build-atlas.mjs --sin-base --recortes material/_trabajo/zombie1/acciones
+// --nombre zombie1` (cuadros de los videos de material/Zombies/alto, mirando a la derecha y con el mismo pivote que Duki) y qué animación
 // va en cada estado. Las animaciones avanzan con el tiempo del juego (cámara lenta, congelado al recibir un golpe).
 export const ENEMY_SPRITES = {
   zombie1: {
     anims: { idle: 'zombie1_espera', walk: 'zombie1_camina', run: 'zombie1_corre', attack: 'zombie1_ataque', hurt: 'zombie1_golpe', fly: 'zombie1_vuela' },
     loops: ['zombie1_espera', 'zombie1_camina', 'zombie1_corre'],
     hitFrame: 9,        // cuadro del zarpazo en el que pega (la garra llega a 340 px de los pies)
+    contactDist: 270,   // desde dónde pega (la garra pasa unos 70 px el centro de Duki)
     // Caminando avanza cuadro a cuadro lo que se corre el pie apoyado en el video (camina en el lugar), así el pie
     // queda clavado en el piso: walkSteps[i] son los px que avanza al pasar del cuadro i al siguiente (el video
     // repite cada pose 2 cuadros: 0, 6, 0, 6...). La animación se acelera según la velocidad del enemigo.
@@ -387,6 +420,11 @@ export const ENEMY_SPRITES = {
     // la silueta entera: así arrancar a caminar, pasar a correr o salir volando no salta. Por los pies no sirve: la
     // caminata va inclinada, con el torso adelante, y al atacar el cuerpo saltaba 60 px para atrás
     offsets: { walk: -24, run: -48, fly: -12 },
+    // centro de lo que toca el piso en cada animación (px desde el pivote, promedio; ahí va la sombra). Caminando y
+    // corriendo pisa más atrás que en la espera: con la sombra fija se adelantaba. Corriendo casi siempre está en el
+    // aire: ahí es el centro de las piernas (lo de más abajo del cuerpo), no lo poco que toca el piso
+    feet: { idle: -19, walk: -22, run: -61, attack: 6, hurt: -83, fly: -19 },
+    shadow: [175, 26],  // ancho y alto de la sombra (medidos por el usuario sobre la espera)
     // Empalmes: al pasar a 'attack' o 'idle' desde 'walk' o 'run', la nueva animación aparece donde coincide su
     // silueta con el cuadro en curso (blend[nueva][anterior][cuadro] px, sobre el corrimiento de la anterior):
     // se corre la posición del enemigo esos px (en pantalla no se mueve; deslizar el dibujo patinaba)
@@ -415,6 +453,55 @@ export const ENEMY_SPRITES = {
     // En el juego la caída termina en landFrame, con el cuerpo bajado 'ground' px para que quede tirado en el
     // piso; ahí la animación se queda quieta y se desvanece
     fly: { landFrame: 19, ground: 145 },
+  },
+  // Zombie urbano (material/Zombies/urbano_01, tools/nombres/zombie2.json). Más bajo que el alto (escala 0.675 del
+  // video) y con un zarpazo más corto (llega a 251 px): pega desde más cerca. Valores de `node tools/calibrar.mjs
+  // --acciones material/_trabajo/zombie2/acciones --nombre zombie2` (mismo significado que en zombie1)
+  zombie2: {
+    anims: { idle: 'zombie2_espera', walk: 'zombie2_camina', run: 'zombie2_corre', attack: 'zombie2_ataque', hurt: 'zombie2_golpe', fly: 'zombie2_vuela' },
+    loops: ['zombie2_espera', 'zombie2_camina', 'zombie2_corre'],
+    hitFrame: 13,
+    contactDist: 215,   // a menos, el cuerpo se le metía adelante a Duki y la garra le pasaba la cara
+    // pasos medidos a mano siguiendo el pie a resolución completa (la calibración automática, a media resolución,
+    // daba saltos): 0-2 pivotea en la punta (no avanza), 3-10 va con los dos pies en el aire / arrastrando (ningún
+    // pie apoyado: avanza parejo; con 0 frenaba en seco y caminaba a los tirones), 11-31 el pie apoyado se corre ~5 px
+    walkSteps: [0, 0, 0, 3, 4, 5, 5, 5, 5, 5, 3, 2, 5, 5, 4, 5, 5, 5, 4, 6, 5, 6, 6, 6, 6, 6, 5, 6, 6, 4, 4, 4],
+    runSpeed: 1000,
+    offsets: { walk: -12, run: -22, fly: -8 },
+    feet: { idle: -14, walk: -25, run: -33, attack: -14, hurt: -88, fly: -14 },
+    shadow: [143, 26],
+    attackFrames: [16, 24],
+    attackEarly: 45,
+    attackLate: 30,
+    blend: {
+      attack: {
+        walk: [-62, -60, -60, -58, -10, -14, -16, -20, -8, -6, 0, 8, 8, 4, 0, -4, -10, -14, -18, -22, -26, -26, -30, -18, -20,
+          -26, -38, -42, -50, -54, -58, -62],
+        run: [6, 34, 12, 8, 6, 44, 22, 12, 10, 36, 12, 8, 46, 46, 18, 12, 36, 16, 10, 4, 48, 46, 14],
+      },
+      idle: {
+        walk: [16, 16, 14, 14, 10, 8, 6, 8, 8, 8, 10, 10, 12, 14, 16, 16, 14, 12, 12, 10, 8, 6, 6, 4, 4, 10, 14, 16, 16, 18, 20, 18],
+      },
+    },
+    hurtSpeed: 2,
+    fly: { landFrame: 13, ground: 107 },
+  },
+};
+
+// Fans con arte (material/Fans/fan_01, tools/nombres/fan1.json; escala 0.6 del video: un poco más bajo que Duki).
+// Miran a la derecha como Duki (el contenedor los espeja según el lado). En el video camina y corre en el lugar
+// marcando el paso (el pie apoyado no se corre), así que avanza parejo: walkSpeed/runSpeed son los px/s que
+// corresponden a la animación a 1x (más rápido, la animación se acelera).
+export const FAN_SPRITES = {
+  fan1: {
+    anims: { idle: 'fan1_espera', walk: 'fan1_camina', run: 'fan1_corre', raise: 'fan1_fotos', photos: 'fan1_fotosloop',
+      hurt: 'fan1_golpe', selfie: 'fan1_selfie' },
+    loops: ['fan1_espera', 'fan1_camina', 'fan1_corre', 'fan1_fotosloop'],
+    walkSpeed: 270,
+    runSpeed: 650,
+    // sombra según la animación: [ancho, alto, centro (px desde el pivote, hacia donde mira)]; las demás usan
+    // SHADOWS.fan / fanX. Caminando y corriendo abre los pies: más ancha (medida por el usuario) y un poco atrás
+    shadows: { walk: [134, 26, -14], run: [134, 26, -8], selfie: [140, 26, -14] },   // en la selfie abre las piernas
   },
 };
 

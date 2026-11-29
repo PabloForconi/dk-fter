@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { W, H } from '../config.js';
+import { W, H, POPUP } from '../config.js';
 import { sound } from '../systems/Audio.js';
 import { textStyle } from '../systems/Text.js';
 
@@ -78,17 +78,23 @@ export default class UIScene extends Phaser.Scene {
     this.fightText = txt(W / 2, H / 2 - 60, 'FIGHT!', 220, '#ffd166', { strokeThickness: 20 }).setOrigin(0.5).setDepth(9).setVisible(false);
 
     // Versión siempre visible, para que todos sepan qué build están probando
-    txt(W / 2, H - 16, __APP_VERSION__, 22, '#ffffff', { strokeThickness: 5 }).setOrigin(0.5, 1).setAlpha(0.45).setDepth(10);
+    this.versionText = txt(W / 2, H - 16, __APP_VERSION__, 22, '#ffffff', { strokeThickness: 5 }).setOrigin(0.5, 1).setAlpha(0.45).setDepth(10);
     this.muteText = txt(W - SIDE, H - 16, '', 22, '#ffffff', { strokeThickness: 5 }).setOrigin(1, 1).setAlpha(0.6).setDepth(10);
     this.onMuted(sound.muted);
 
     this.debugText = new URLSearchParams(location.search).has('debug')
       ? txt(SIDE, H - 150, '', 22, '#9cff57', { strokeThickness: 4 }) : null;
 
+    // La interfaz de la partida va junta en un contenedor: en cámara lenta (remate o poder) se esconde con un fundido
+    // y solo queda el cartel de la jugada (FINISH!...); vuelve al terminar (ver update)
+    this.hud = this.add.container(0, 0, [this.hearts, this.scoreText, this.bestText, this.powerBg, this.powerFill,
+      this.powerLabel, this.powerHint, this.comboText, this.multText, this.hints, this.bossLabel, this.bossBg, this.bossFill,
+      this.versionText, this.muteText]).setDepth(2);
+
     const handlers = {
       hud: this.onHud, mode: this.onMode, hurt: this.onHurt, finisher: this.onFinisher,
       powerReady: this.onPowerReady, powerBlast: this.onPowerBlast, muted: this.onMuted, rage: this.onRage,
-      grab: this.onGrab, boss: this.onBoss, wave: this.onWave,
+      grab: this.onGrab, boss: this.onBoss, wave: this.onWave, announce: this.onAnnounce,
     };
     const ev = this.game.events;
     for (const [name, fn] of Object.entries(handlers)) ev.on(name, fn, this);
@@ -165,6 +171,16 @@ export default class UIScene extends Phaser.Scene {
   }
 
   onWave(n) { this.showBig('OLEADA ' + n, '#ffd166'); }
+
+  // Carteles de la jugada (¡REMATE!, ¡PODER!...): acá y no en el juego, así el zoom de la cámara lenta no los corta.
+  // Arriba al centro, en blanco, con la misma animación que los puntos (POPUP)
+  onAnnounce(text, size) {
+    const y = H * POPUP.announceY;
+    const t = this.add.text(W / 2, y, text, textStyle(size, POPUP.text)).setOrigin(0.5).setDepth(30).setScale(0.6);
+    this.tweens.add({ targets: t, scale: 1, duration: 160, ease: 'Back.out' });
+    this.tweens.add({ targets: t, y: y - POPUP.rise * 0.6, duration: POPUP.time * 1000, ease: 'Sine.out' });
+    this.tweens.add({ targets: t, alpha: 0, delay: (POPUP.time - POPUP.fade) * 1000, duration: POPUP.fade * 1000, onComplete: () => t.destroy() });
+  }
 
   // Cartel grande al centro que entra y se va
   showBig(text, color) {
@@ -272,7 +288,12 @@ export default class UIScene extends Phaser.Scene {
     }
   }
 
-  update() {
+  update(time, delta) {
+    // En cámara lenta la interfaz se va (rápido) y después vuelve (más despacio)
+    const g0 = this.gameScene, slow = g0.mode === 'playing' && (g0.now() < g0.slowUntil || !!g0.powerCam);
+    const target = slow ? 0 : 1, rate = slow ? 1 / POPUP.hudOut : 1 / POPUP.hudIn;
+    const a = this.hud.alpha;
+    if (a !== target) this.hud.setAlpha(a < target ? Math.min(target, a + rate * delta / 1000) : Math.max(target, a - rate * delta / 1000));
     if (!this.debugText) return;
     const g = this.gameScene;
     this.debugText.setText(

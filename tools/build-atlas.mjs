@@ -1,24 +1,27 @@
 // Junta las páginas del atlas exportado (duki_atlas_N.json/webp + duki_anims.json)
 // en un multiatlas de Phaser y lo copia a public/assets.
-// Además suma las animaciones recortadas de videos (anim/recortes/<nombre>/<nombre>_NNN.png, ver
+// Además suma las animaciones recortadas de videos (material/_trabajo/duki/<nombre>/<nombre>_NNN.png, ver
 // tools/recortar.mjs): se empaquetan en páginas extra y, si se llaman igual que una del atlas, la reemplazan.
 // Uso: npm run atlas            (solo los recortes: --sin-base)
-//      npm run atlas:viejo [carpeta]   (también el atlas exportado, por defecto anim/prototipo2/assets)
+//      npm run atlas:viejo [carpeta]   (también el atlas exportado, por defecto material/_viejo/prototipo2/assets)
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
+import { CUADROS_DUKI, VIEJO } from './rutas.mjs';
 
-//      node tools/build-atlas.mjs --sin-base --recortes anim/Zombies/acciones --nombre zombie1
+//      node tools/build-atlas.mjs --sin-base --recortes material/_trabajo/zombie1/acciones --nombre zombie1
 //                               (otro personaje: public/assets/zombie1.json + zombie1_extra_N.webp, mismo pivote)
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const sinBase = args.includes('--sin-base');   // solo las animaciones recortadas (el atlas viejo no se copia)
 const valued = new Set(['--recortes', '--nombre']);
-const src = args.find((a, i) => !a.startsWith('--') && !valued.has(args[i - 1])) || 'anim/prototipo2/assets';
-const cuts = opt('recortes', 'anim/recortes');
+const src = args.find((a, i) => !a.startsWith('--') && !valued.has(args[i - 1])) || VIEJO + '/prototipo2/assets';
+const cuts = opt('recortes', CUADROS_DUKI);
 const NAME = opt('nombre', 'duki');
 const out = 'public/assets';
-const info = JSON.parse(fs.readFileSync(path.join(src, 'duki_anims.json'), 'utf8'));
+// pivote (y demás datos) del atlas: con --sin-base alcanza el que ya está en public/assets (el viejo puede no estar)
+const infoFile = sinBase && fs.existsSync(path.join(out, 'duki_anims.json')) ? path.join(out, 'duki_anims.json') : path.join(src, 'duki_anims.json');
+const info = JSON.parse(fs.readFileSync(infoFile, 'utf8'));
 
 // ---- animaciones recortadas de videos ----
 const extra = fs.existsSync(cuts)

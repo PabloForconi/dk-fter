@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
-import { W, FLOOR_Y, PLAYER_X, CAMERA, BYSTANDER, SELFIE, BOTTLE } from '../config.js';
+import { W, FLOOR_Y, PLAYER_X, CAMERA, BYSTANDER, SELFIE, BOTTLE, FAN_SPRITES, SHADOWS } from '../config.js';
 import { textStyle } from '../systems/Text.js';
+import { addShadow } from '../systems/Shadow.js';
 
 // Cosas en escena que no son enemigos pero se tocan igual, del lado donde están:
 // botellas (se devuelven) y fans (no hay que pegarles; el de la selfie da vida).
@@ -21,6 +22,7 @@ class Prop {
 }
 
 // Fan que entra a sacarse una foto con Duki y se va. Si le pegás, sale corriendo (y lo pagás).
+// Con arte (FAN_SPRITES) usa sus animaciones; si no, el dibujo de siempre (remera blanca y gorra).
 export class Bystander extends Prop {
   // running: entra corriendo (el que aparece cuando hacés spam)
   // selfie: el que da vida (se queda lejos sacando fotos y se acerca cuando no hay enemigos cerca)
@@ -44,24 +46,69 @@ export class Bystander extends Prop {
     this.poseTime = R.FloatBetween(BYSTANDER.poseTime[0], BYSTANDER.poseTime[1]);
     const x = side < 0 ? -BYSTANDER.spawnOffset : W + BYSTANDER.spawnOffset;
     this.root = scene.add.container(x, FLOOR_Y).setDepth(8.5);
-    this.body = scene.add.container(0, 0).setScale((side < 0 ? 1 : -1) * 0.95, 0.95);
-    const g = scene.add.graphics();
-    g.fillStyle(0x2d4a7a).fillRect(-30, -165, 26, 165).fillRect(6, -165, 26, 165);   // jean
-    g.fillStyle(0xffffff).fillRect(-36, -16, 40, 16).fillRect(2, -16, 42, 16);       // zapatillas
-    g.fillStyle(0xf4f4f8).fillRoundedRect(-44, -320, 88, 160, 16);                   // remera blanca
-    g.fillStyle(0xffd166).fillRect(-44, -262, 88, 14);
-    g.fillStyle(0xc68a5e).fillRect(-9, -342, 18, 24).fillCircle(4, -368, 32);
-    g.fillStyle(0xffd166).fillRoundedRect(-30, -404, 70, 22, 8);                     // gorra
-    g.fillStyle(0xf4f4f8).fillRect(20, -330, 22, 70);                                // brazo levantado
-    g.fillStyle(0xc68a5e).fillCircle(31, -336, 13);
-    g.fillStyle(0x111111).fillRoundedRect(20, -392, 24, 42, 5);                      // celular
+    const looks = Object.keys(FAN_SPRITES).filter((k) => scene.textures.exists(k));
+    this.look = looks.length ? Phaser.Utils.Array.GetRandom(looks) : null;
+    this.spr = this.look ? FAN_SPRITES[this.look] : null;
+    const sc = this.spr ? 1 : 0.95;
+    this.body = scene.add.container(0, 0).setScale((side < 0 ? 1 : -1) * sc, sc);
     this.flashDot = scene.add.circle(32, -386, 26, 0xffffff, 0.95).setVisible(false);
-    this.body.add([g, this.flashDot]);
-    this.label = scene.add.text(0, -450, 'FAN', textStyle(30, '#ffd166', 6)).setOrigin(0.5);
-    this.root.add([scene.add.ellipse(0, 0, 130, 24, 0x000000, 0.3), this.body, this.label]);
+    if (this.spr) {
+      // mira a la derecha como Duki: lo espeja el contenedor. La animación avanza con el tiempo del juego
+      const pivot = scene.cache.json.get('duki_anims')?.pivot ?? { x: 0.3082, y: 0.9836 };
+      this.sprite = scene.add.sprite(0, 0, this.look).setOrigin(pivot.x, pivot.y);
+      this.sprite.preUpdate = () => {};
+      this.body.add(this.sprite);
+      this.anim(running ? 'run' : 'walk', this.inSpeed);
+    } else {
+      const g = scene.add.graphics();
+      g.fillStyle(0x2d4a7a).fillRect(-30, -165, 26, 165).fillRect(6, -165, 26, 165);   // jean
+      g.fillStyle(0xffffff).fillRect(-36, -16, 40, 16).fillRect(2, -16, 42, 16);       // zapatillas
+      g.fillStyle(0xf4f4f8).fillRoundedRect(-44, -320, 88, 160, 16);                   // remera blanca
+      g.fillStyle(0xffd166).fillRect(-44, -262, 88, 14);
+      g.fillStyle(0xc68a5e).fillRect(-9, -342, 18, 24).fillCircle(4, -368, 32);
+      g.fillStyle(0xffd166).fillRoundedRect(-30, -404, 70, 22, 8);                     // gorra
+      g.fillStyle(0xf4f4f8).fillRect(20, -330, 22, 70);                                // brazo levantado
+      g.fillStyle(0xc68a5e).fillCircle(31, -336, 13);
+      g.fillStyle(0x111111).fillRoundedRect(20, -392, 24, 42, 5);                      // celular
+      this.body.add([g, this.flashDot]);
+    }
+    // sin cartel (el usuario no quiere textos que expliquen): solo aparece "¡EY!" cuando le pegás
+    this.label = scene.add.text(0, this.spr ? -405 : -450, '', textStyle(30, '#ff3c5a', 6)).setOrigin(0.5).setVisible(false);
+    this.shadow = addShadow(scene, SHADOWS.fanX * (side < 0 ? 1 : -1), SHADOWS.y, SHADOWS.fan);
+    this.root.add([this.shadow, this.body, this.label]);
   }
 
-  flip() { this.body.scaleX = -this.body.scaleX; }
+  // Pone una animación (idle, walk, run, raise, photos, hurt, selfie). speed: px/s a los que va caminando o
+  // corriendo, para que las piernas vayan a ese ritmo. Si ya está andando, solo cambia la velocidad
+  anim(name, speed, timeScale = 1) {
+    if (!this.sprite) return;
+    if (speed) timeScale = speed / (name === 'run' ? this.spr.runSpeed : this.spr.walkSpeed);
+    const key = this.spr.anims[name], a = this.sprite.anims;
+    this.animName = name;
+    if (a.currentAnim?.key === key && a.isPlaying) { a.timeScale = timeScale; return; }
+    this.sprite.play({ key, timeScale });
+  }
+
+  // Sacando fotos: levanta el celu (raise) y después sigue sacando (photos, en loop; el flash está en el video)
+  photos() {
+    if (!this.sprite) return;
+    this.anim('raise');
+    this.sprite.once('animationcomplete', () => { if (this.state === 'wait' || this.state === 'pose') this.anim('photos'); });
+  }
+
+  // Bamboleo del dibujo viejo al caminar o correr (el sprite ya camina)
+  bob(fast) { if (!this.sprite) this.body.y = -Math.abs(Math.sin(this.t * (fast ? 16 : 7))) * 8; }
+
+  flip() { this.body.scaleX = -this.body.scaleX; this.shadow.x = -this.shadow.x; }
+
+  // Con arte, la sombra cambia según la animación (spr.shadows: caminando y corriendo abre los pies), de a poco
+  fitShadow(dt) {
+    if (!this.spr) return;
+    const [fw, fh] = SHADOWS.fan, [w, h, cx] = this.spr.shadows?.[this.animName] ?? [fw, fh, SHADOWS.fanX];
+    const k = Math.min(1, dt * SHADOWS.follow), facing = Math.sign(this.body.scaleX), sh = this.shadow;
+    sh.setDisplaySize(sh.displayWidth + (w - sh.displayWidth) * k, sh.displayHeight + (h - sh.displayHeight) * k);
+    sh.x += (cx * facing - sh.x) * k;
+  }
 
   // El de la selfie viene corriendo o se la está sacando: mientras, no entra nadie
   get busy() { return this.selfie && (this.state === 'rush' || this.state === 'selfie'); }
@@ -69,50 +116,80 @@ export class Bystander extends Prop {
   update(dt) {
     if (this.gone) return;
     this.t += dt;
+    this.sprite?.anims.update(0, dt * 1000);
+    this.fitShadow(dt);
     const d = this.dist();
     if (this.state === 'in') {
       if (d > this.stopAt + 0.5) {
         this.root.x -= this.side * Math.min(this.inSpeed * dt, d - this.stopAt);
-        this.body.y = -Math.abs(Math.sin(this.t * (this.inSpeed > BYSTANDER.speed ? 16 : 7))) * 8;
-      } else { this.state = this.selfie ? 'wait' : 'pose'; this.timer = 0; this.body.y = 0; }
+        this.bob(this.inSpeed > BYSTANDER.speed);
+      } else { this.state = this.selfie ? 'wait' : 'pose'; this.timer = 0; this.body.y = 0; this.photos(); }
     } else if (this.state === 'wait') {
       // Te saca fotos de lejos mientras peleás; cuando no queda nadie cerca, viene corriendo
       this.timer += dt;
-      this.flashDot.setVisible(this.timer % SELFIE.flashEvery < 0.07);
-      if (this.timer >= SELFIE.minWait && this.scene.selfieClear()) { this.state = 'rush'; this.flashDot.setVisible(false); }
-      else if (this.timer >= SELFIE.maxWait) { this.state = 'out'; this.flashDot.setVisible(false); this.flip(); }
+      if (!this.sprite) this.flashDot.setVisible(this.timer % SELFIE.flashEvery < 0.07);
+      if (this.timer >= SELFIE.minWait && this.scene.selfieClear()) {
+        this.state = 'rush'; this.flashDot.setVisible(false); this.anim('run', SELFIE.rushSpeed);
+      } else if (this.timer >= SELFIE.maxWait) this.leave();
     } else if (this.state === 'rush') {
       this.root.x -= this.side * Math.min(SELFIE.rushSpeed * dt, d - SELFIE.selfieDist);
-      this.body.y = -Math.abs(Math.sin(this.t * 16)) * 8;
-      if (d - SELFIE.selfieDist <= 1) { this.state = 'selfie'; this.timer = 0; this.body.y = 0; this.shot = false; this.scene.selfieStart(this); }
+      this.bob(true);
+      if (d - SELFIE.selfieDist <= 1) {
+        this.state = 'selfie'; this.timer = 0; this.body.y = 0; this.shot = false;
+        // la animación se da vuelta sola (le da la espalda a Duki para salir los dos) y dura lo que la selfie
+        if (this.sprite) this.anim('selfie', 0, this.scene.anims.get(this.spr.anims.selfie).frames.length / 24 / SELFIE.selfieTime);
+        this.scene.selfieStart(this);
+      }
     } else if (this.state === 'selfie') {
       // Se arrima, levanta el celu y saca la selfie
       this.timer += dt;
       const p = Math.min(1, this.timer / SELFIE.selfieTime);
-      this.body.angle = -8 * this.side * Math.sin(p * Math.PI);
-      this.body.y = -26 * Math.sin(p * Math.PI);
-      if (!this.shot && p >= 0.5) { this.shot = true; this.flashDot.setVisible(true).setScale(2.2); this.scene.selfieTaken(this); }
+      if (!this.sprite) {
+        this.body.angle = -8 * this.side * Math.sin(p * Math.PI);
+        this.body.y = -26 * Math.sin(p * Math.PI);
+      }
+      if (!this.shot && p >= 0.5) { this.shot = true; if (!this.sprite) this.flashDot.setVisible(true).setScale(2.2); this.scene.selfieTaken(this); }
       if (p >= 0.62) this.flashDot.setVisible(false).setScale(1);
-      if (p >= 1) { this.state = 'flee'; this.body.angle = 0; this.flip(); }
+      if (p >= 1) { this.state = 'flee'; this.body.angle = 0; this.flip(); this.anim('run', BYSTANDER.fleeSpeed); }
     } else if (this.state === 'pose') {
       // Saca fotos con flash
       this.timer += dt;
-      this.flashDot.setVisible(this.timer % 0.45 < 0.07);
-      if (this.timer >= this.poseTime) { this.state = 'out'; this.flashDot.setVisible(false); this.flip(); }
+      if (!this.sprite) this.flashDot.setVisible(this.timer % 0.45 < 0.07);
+      if (this.timer >= this.poseTime) this.leave();
+    } else if (this.state === 'hit') {
+      // recibió el golpe: termina la animación del golpe y después sale corriendo
+      this.timer += dt;
+      if (this.timer >= this.hitTime) { this.state = 'flee'; this.flip(); this.anim('run', BYSTANDER.fleeSpeed); }
     } else {
       const flee = this.state === 'flee';
       this.root.x += this.side * (flee ? BYSTANDER.fleeSpeed : BYSTANDER.speed) * dt;
-      this.body.y = -Math.abs(Math.sin(this.t * (flee ? 16 : 7))) * 8;
+      this.bob(flee);
       if (d > W / 2 + 450) this.remove();
     }
   }
 
+  // Se va caminando por donde vino
+  leave() {
+    this.state = 'out';
+    this.flashDot.setVisible(false);
+    this.flip();
+    this.anim('walk', BYSTANDER.speed);
+  }
+
   onHit() {
+    this.flashDot.setVisible(false);
+    if (BYSTANDER.texts) this.label.setText('¡EY!').setVisible(true);
+    if (this.sprite && this.state !== 'out' && this.state !== 'flee') {
+      // de frente a Duki: hace el golpe y después sale corriendo (se da vuelta)
+      this.state = 'hit'; this.timer = 0; this.body.y = 0; this.body.angle = 0;
+      this.anim('hurt', 0, 1.4);
+      this.hitTime = this.sprite.anims.currentAnim.frames.length / 24 / 1.4;
+      return;
+    }
     if (this.state !== 'out' && this.state !== 'flee') this.flip();
     this.state = 'flee';
-    this.flashDot.setVisible(false);
-    this.label.setText('¡EY!').setColor('#ff3c5a');
-    this.body.angle = 12 * this.side;
+    if (this.sprite) this.anim('run', BYSTANDER.fleeSpeed);
+    else this.body.angle = 12 * this.side;
   }
 }
 

@@ -1,14 +1,14 @@
 {
   "name": "dk-fter",
   "private": true,
-  "version": "0.14.0",
+  "version": "0.15.0",
   "type": "module",
   "scripts": {
     "dev": "vite --open --host",
     "serve": "vite --port 5173 --strictPort",
     "build": "vite build",
     "preview": "vite preview",
-    "atlas": "node tools/build-atlas.mjs --sin-base",
+    "atlas": "node tools/build-atlas.mjs --sin-base && node tools/puntas.mjs && node tools/pies.mjs",
     "recortar": "node tools/recortar.mjs",
     "acciones": "node tools/acciones.mjs",
     "atlas:viejo": "node tools/build-atlas.mjs",

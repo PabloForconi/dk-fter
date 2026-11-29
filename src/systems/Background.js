@@ -26,14 +26,19 @@ function sweep(scene, img) {
 }
 
 // Color de fondo de la cámara: el promedio del borde de arriba del cielo, por si se ve más allá de todo
+// Se calcula una sola vez: leer píxeles obliga al navegador a decodificar la imagen entera (traba)
+const skyColors = {};
 function skyColor(scene, key) {
-  const w = scene.textures.get(key).getSourceImage().width;
-  let r = 0, g = 0, b = 0, n = 0;
-  for (let x = 2; x < w; x += Math.floor(w / 40)) {
-    const p = scene.textures.getPixel(x, 1, key);
-    if (p) { r += p.red; g += p.green; b += p.blue; n++; }
+  if (skyColors[key] === undefined) {
+    const w = scene.textures.get(key).getSourceImage().width;
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let x = 2; x < w; x += Math.floor(w / 40)) {
+      const p = scene.textures.getPixel(x, 1, key);
+      if (p) { r += p.red; g += p.green; b += p.blue; n++; }
+    }
+    skyColors[key] = n ? Phaser.Display.Color.GetColor(r / n, g / n, b / n) : 0x01282f;
   }
-  scene.cameras.main.setBackgroundColor(n ? Phaser.Display.Color.GetColor(r / n, g / n, b / n) : 0x01282f);
+  scene.cameras.main.setBackgroundColor(skyColors[key]);
 }
 
 // Un pedazo del dibujo: columnas [a, b) y filas [r0, r1) del archivo de la capa, con la esquina de arriba a la

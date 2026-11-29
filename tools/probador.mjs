@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { hoja, cuadroRecortado } from './hojas.mjs';
+import { NOMBRES_DUKI } from './rutas.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
@@ -13,7 +14,7 @@ if (!cortes) { console.log('Uso: node tools/probador.mjs --cortes CARPETA'); pro
 const S = +opt('escala', 0.85);
 const out = 'tools/probador/datos';
 const PIVOT = JSON.parse(fs.readFileSync('public/assets/duki_anims.json', 'utf8')).pivot;
-const info = JSON.parse(fs.readFileSync('anim/recortes/nombres.json', 'utf8')).videos;
+const info = JSON.parse(fs.readFileSync(NOMBRES_DUKI, 'utf8')).videos;
 
 fs.mkdirSync(out, { recursive: true });
 for (const f of fs.readdirSync(out)) fs.rmSync(path.join(out, f), { recursive: true, force: true });

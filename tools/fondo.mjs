@@ -1,5 +1,5 @@
 // Pasa al juego las capas de un fondo exportadas con tools/psd.mjs.
-//   node tools/fondo.mjs <carpeta de capas> [nombre]      (ej: node tools/fondo.mjs modelos/fondos/bg_01)
+//   node tools/fondo.mjs <carpeta de capas> [nombre]      (ej: node tools/fondo.mjs material/Fondos/bg_01)
 // Recorta cada capa a lo que tiene pintado, la guarda en WebP en public/assets/fondos/<nombre>/ y escribe fondo.json
 // con el tamaño del arte y dónde va cada capa (x, y en píxeles del PSD). Las capas se llaman como en el PSD sin el
 // número (cielo, ciudad_atras...): con esa clave se les da el parallax en config.js (BACKGROUND.layers).

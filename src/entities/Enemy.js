@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
-import { W, FLOOR_Y, PLAYER_X, PLAYER, ENEMY, BOSS, CAMERA, ENEMY_SPRITES } from '../config.js';
+import { W, FLOOR_Y, PLAYER_X, PLAYER, ENEMY, BOSS, CAMERA, ENEMY_SPRITES, SHADOWS } from '../config.js';
 import { textStyle } from '../systems/Text.js';
+import { addShadow } from '../systems/Shadow.js';
 
 // Dónde se para el tirador: cerca del borde visible por donde entró (con el zoom de combo al máximo y la
 // cámara corrida para el otro lado, para que no quede afuera)
@@ -46,7 +47,8 @@ export default class Enemy {
 
     const x = side < 0 ? -ENEMY.spawnOffset : W + ENEMY.spawnOffset;
     this.root = scene.add.container(x, FLOOR_Y).setDepth(9);
-    this.shadow = scene.add.ellipse(0, 0, 150 * type.scale, 26, 0x000000, 0.35);
+    const [sw, sh, sa] = SHADOWS.enemy;
+    this.shadow = addShadow(scene, 0, SHADOWS.y, [sw * type.scale, sh, sa]);
     this.body = scene.add.container(0, 0);
     this.body.setScale(type.scale * this.facing, type.scale);
 
@@ -85,24 +87,33 @@ export default class Enemy {
 
     // Con arte (ENEMY_SPRITES): el sprite reemplaza a la silueta (que queda oculta: su brazo y su guardia se
     // siguen moviendo por código, sin verse). Mira a la derecha como la silueta: lo espeja el contenedor.
-    this.spr = type.sprite && scene.textures.exists(type.sprite) ? ENEMY_SPRITES[type.sprite] : null;
+    // type.sprite puede ser una lista (varios zombies normales): se van alternando (GameScene.nextLook), así no se
+    // repite el mismo dibujo seguido
+    const looks = [].concat(type.sprite ?? []).filter((k) => ENEMY_SPRITES[k] && scene.textures.exists(k));
+    this.look = looks.length ? (scene.nextLook?.(typeKey, looks) ?? Phaser.Utils.Array.GetRandom(looks)) : null;
+    this.spr = this.look ? ENEMY_SPRITES[this.look] : null;
     if (this.spr) {
       const pivot = scene.cache.json.get('duki_anims')?.pivot ?? { x: 0.3082, y: 0.9836 };
-      this.sprite = scene.add.sprite(0, 0, type.sprite).setOrigin(pivot.x, pivot.y);
+      this.sprite = scene.add.sprite(0, 0, this.look).setOrigin(pivot.x, pivot.y);
       this.sprite.preUpdate = () => {};   // la animación no avanza sola: la avanza update() con el tiempo del juego
       for (const o of [g, this.arm, this.guardG, this.flash]) o.setVisible(false);
       this.body.add(this.sprite);
       // velocidad (px/s) a la que avanza la caminata a 1x: lo que suman sus pasos por vuelta, a 24 fps
       const st = this.spr.walkSteps;
       this.walkNatural = (st.reduce((a, b) => a + b, 0) / st.length) * 24 * type.scale;
-      // cómo se acerca (walk, run o walkRun, sorteado con los pesos de type.approach); después de pegar o de
-      // recibir un golpe (calm) vuelve solo caminando
-      const ap = Object.entries(type.approach ?? { walk: 1 });
+      // cómo se acerca (walk, run o walkRun): los primeros de la partida (type.firstWalkers) caminando, después de
+      // la bolsa type.approachBag (GameScene.nextApproach: todas las formas antes de repetir); sin bolsa, sorteado
+      // con los pesos de type.approach. Después de pegar o de recibir un golpe (calm) vuelve solo caminando
+      const n = scene.countSpawn?.(typeKey) ?? 99, early = type.firstWalkers && n <= scene.firstWalkers?.(typeKey, type.firstWalkers);
+      const bag = !early && type.approachBag && scene.nextApproach?.(typeKey, type.approachBag);
+      const ap = Object.entries(early ? { walk: 1 } : type.approach ?? { walk: 1 });
       let r = Math.random() * ap.reduce((a, [, w]) => a + w, 0);
-      this.approach = ap.find(([, w]) => (r -= w) < 0)?.[0] ?? 'walk';
+      this.approach = bag || (ap.find(([, w]) => (r -= w) < 0)?.[0] ?? 'walk');
       this.calm = false;
       this.runSpeed = (type.runSpeed ?? 0) * mods.speedMul * R.FloatBetween(0.9, 1.1);
       this.playAnim('walk');
+      if (this.spr.shadow) this.shadow.setDisplaySize(this.spr.shadow[0] * type.scale, this.spr.shadow[1]);
+      this.followShadow(0, true);
     }
     this.pips = scene.add.graphics();
     this.pips.y = -440 * type.scale;
@@ -222,11 +233,24 @@ export default class Enemy {
     if (frozen || this.locked) return;
     this.think(dt, stopDist, isFront);
     this.animate(dt);
+    this.followShadow(dt);
+  }
+
+  // Con arte, la sombra va debajo de los pies de la animación en curso (spr.feet: centro de lo que toca el piso,
+  // promedio de cada animación, sobre su corrimiento). Se acerca suave respecto del zombie (shadowX es relativa a
+  // root: si fuera en el mundo, corriendo quedaba ~90 px atrás); al correrse la posición por un empalme, playAnim
+  // la compensa para que en pantalla no salte.
+  followShadow(dt, snap = false) {
+    if (!this.sprite || !this.spr.feet) return;
+    const local = (this.spr.offsets?.[this.animName] ?? 0) + (this.spr.feet[this.animName] ?? this.spr.feet.idle);
+    const target = local * this.facing * this.type.scale;
+    this.shadowX = snap || this.shadowX == null ? target : this.shadowX + (target - this.shadowX) * Math.min(1, dt * SHADOWS.follow);
+    this.shadow.x = this.shadowX;
   }
 
   think(dt, stopDist, isFront) {
     // desde dónde pega (por tipo): la fila se corre lo mismo para que el primero frene justo ahí
-    const contact = this.type.contactDist ?? ENEMY.contactDist;
+    const contact = this.spr?.contactDist ?? this.type.contactDist ?? ENEMY.contactDist;
     stopDist += contact - ENEMY.contactDist;
 
     // La guardia rota vuelve a subir sola
@@ -386,6 +410,7 @@ export default class Enemy {
     if (from && prevFrame < from.length) {
       const shift = (off[prev] ?? 0) + from[prevFrame] - to;   // px del cuadro, hacia donde mira
       this.root.x += shift * this.type.scale * this.facing;
+      if (this.shadowX != null) this.shadowX -= shift * this.type.scale * this.facing;   // la sombra se queda donde estaba
     }
     this.sprite.x = to;
   }

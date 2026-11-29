@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { FLOOR_Y, PLAYER_X, PLAYER, PIVOT_FALLBACK, ANIM_FPS, RAGE, ACCIONES } from '../config.js';
+import { FLOOR_Y, PLAYER_X, PLAYER, PIVOT_FALLBACK, ANIM_FPS, RAGE, ACCIONES, SHADOWS } from '../config.js';
+import { addShadow } from '../systems/Shadow.js';
 
 // Duki: siempre en el centro, salvo el paso corto para alcanzar a un enemigo.
 export default class Player {
@@ -7,7 +8,9 @@ export default class Player {
     this.scene = scene;
     this.pivot = scene.cache.json.get('duki_anims')?.pivot || PIVOT_FALLBACK;
 
-    this.shadow = scene.add.ellipse(PLAYER_X, FLOOR_Y, 220, 34, 0x000000, 0.4).setDepth(9.5);
+    this.shadow = addShadow(scene, PLAYER_X, FLOOR_Y + SHADOWS.y, SHADOWS.duki).setDepth(9.5);
+    this.feet = scene.cache.json.get('duki_pies');   // dónde apoya en cada cuadro (tools/pies.mjs)
+    this.shadowCx = 0;   // centro de la sombra respecto de Duki
     this.sprite = scene.add.sprite(PLAYER_X, FLOOR_Y, 'duki', 'idle_000')
       .setScale(PLAYER.scale)
       .setDepth(10);
@@ -65,8 +68,26 @@ export default class Player {
     this.moveTween = this.scene.tweens.add({ targets: this.sprite, x: PLAYER_X, delay, duration: 160, ease: 'Quad.inOut' });
   }
 
-  update() {
-    this.shadow.x = this.sprite.x;
+  // La sombra sigue a los pies del cuadro actual (al recibir un golpe retrocede, al patear se apoya en un pie, ...):
+  // centrada en lo que toca el piso, con el ancho de los pies + SHADOWS.dukiExtra (nunca menos de dukiMin). En el aire
+  // se achica y se aclara según la altura. Va hacia ahí de a poco (SHADOWS.dukiFollow), así no salta de cuadro a cuadro
+  update(dt = 0) {
+    const s = this.sprite, f = this.feet?.[s.frame.name], [w0, h0, a0] = SHADOWS.duki;
+    let cx = 0, w = w0, lift = 0;
+    if (f) {
+      const flip = s.flipX ? -1 : 1, sc = PLAYER.scale;
+      if (f[0] !== null) { cx = ((f[0] + f[1]) / 2) * flip * sc; w = Math.max(SHADOWS.dukiMin, (f[1] - f[0]) * sc + SHADOWS.dukiExtra); }
+      else { cx = this.lastCx ?? 0; w = this.lastW ?? w0; }
+      lift = Math.max(0, -f[2] * sc);
+      if (f[0] !== null) { this.lastCx = cx; this.lastW = w; }
+    }
+    const air = Math.max(SHADOWS.dukiAirMin, 1 - lift / SHADOWS.dukiAirHeight);
+    const k = Math.min(1, dt * SHADOWS.dukiFollow), sh = this.shadow;
+    // relativa a Duki (en el mundo quedaba atrás en los pasos rápidos)
+    this.shadowCx += (cx - this.shadowCx) * k;
+    sh.x = s.x + this.shadowCx;
+    sh.setDisplaySize(sh.displayWidth + (w * air - sh.displayWidth) * k, sh.displayHeight + (h0 * air - sh.displayHeight) * k);
+    sh.setAlpha(sh.alpha + (a0 * air - sh.alpha) * k);
   }
 
   // Furia: copia del cuadro actual, roja y transparente, que se desvanece (estela de velocidad)
@@ -118,5 +139,6 @@ export default class Player {
     this.sprite.x = PLAYER_X;
     this.face(1);
     this.idle();
+    this.shadowCx = 0;
   }
 }

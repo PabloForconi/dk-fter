@@ -1,5 +1,9 @@
 import Phaser from 'phaser';
-import { W, H, ANIM_FPS, ANIM_LOOP, STRIKES, CHAINS, PLAYER, COMBO, ENEMY, ENEMY_SPRITES } from '../config.js';
+import { W, H, ANIM_FPS, ANIM_LOOP, STRIKES, CHAINS, PLAYER, COMBO, ENEMY, ENEMY_SPRITES, FAN_SPRITES } from '../config.js';
+
+// Personajes con arte además de Duki (enemigos y fans): un multiatlas cada uno (tools/build-atlas.mjs --nombre)
+const SPRITES = { ...ENEMY_SPRITES, ...FAN_SPRITES };
+import { makeShadowTexture } from '../systems/Shadow.js';
 import { loadBackground } from '../systems/Background.js';
 import bangers from '@fontsource/bangers/files/bangers-latin-400-normal.woff2?url';
 
@@ -15,9 +19,11 @@ export default class BootScene extends Phaser.Scene {
     this.load.multiatlas('duki', 'assets/duki.json', 'assets/');
     this.load.atlas('fx', 'assets/fx.webp', 'assets/fx.json');   // efectos (tools/fx.mjs)
     this.load.json('duki_anims', 'assets/duki_anims.json');  // pivote y cantidad de frames
+    this.load.json('duki_puntas', 'assets/duki_puntas.json');  // punta de cada cuadro (tools/puntas.mjs)
+    this.load.json('duki_pies', 'assets/duki_pies.json');  // dónde apoya en cada cuadro, para la sombra (tools/pies.mjs)
     this.load.font('Bangers', bangers, 'woff2');   // la fuente de los textos: tiene que estar antes de crearlos
     loadBackground(this);
-    for (const key of Object.keys(ENEMY_SPRITES)) this.load.multiatlas(key, `assets/${key}.json`, 'assets/');
+    for (const key of Object.keys(SPRITES)) this.load.multiatlas(key, `assets/${key}.json`, 'assets/');
   }
 
   create() {
@@ -31,14 +37,16 @@ export default class BootScene extends Phaser.Scene {
         repeat: loopFps ? -1 : 0,
       });
     }
-    // Enemigos con arte: una animación por cada nombre de cuadro (zombie1_camina_000...), a 24 fps
-    for (const [atlas, sp] of Object.entries(ENEMY_SPRITES)) {
+    // Enemigos y fans con arte: una animación por cada nombre de cuadro (zombie1_camina_000...), a 24 fps
+    for (const [atlas, sp] of Object.entries(SPRITES)) {
+      if (!this.textures.exists(atlas)) continue;
       const names = this.textures.get(atlas).getFrameNames();
       for (const key of Object.values(sp.anims)) {
         const frames = names.filter((n) => n.startsWith(key + '_')).sort().map((frame) => ({ key: atlas, frame }));
         if (frames.length) this.anims.create({ key, frames, frameRate: 24, repeat: sp.loops.includes(key) ? -1 : 0 });
       }
     }
+    makeShadowTexture(this);
     this.measureStrikes(meta.pivot);
     this.scene.start('game');
   }

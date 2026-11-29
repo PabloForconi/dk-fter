@@ -1,70 +1,70 @@
 {
-  "ancho": 2117,
-  "alto": 1600,
+  "ancho": 3344,
+  "alto": 2304,
   "capas": [
     {
       "clave": "cielo",
       "archivo": "cielo.webp",
       "x": 0,
       "y": 0,
-      "w": 2117,
-      "h": 1600
+      "w": 3344,
+      "h": 2304
     },
     {
       "clave": "ciudad_atras",
       "archivo": "ciudad_atras.webp",
-      "x": 1,
-      "y": 475,
-      "w": 2116,
-      "h": 410
+      "x": 0,
+      "y": 774,
+      "w": 3344,
+      "h": 523
     },
     {
       "clave": "ciudad_adelante",
       "archivo": "ciudad_adelante.webp",
       "x": 0,
-      "y": 278,
-      "w": 2117,
-      "h": 567
+      "y": 327,
+      "w": 3344,
+      "h": 970
     },
     {
       "clave": "luz_2",
       "archivo": "luz_2.webp",
-      "x": 1447,
-      "y": 227,
-      "w": 66,
-      "h": 263
+      "x": 2354,
+      "y": 270,
+      "w": 102,
+      "h": 403
     },
     {
       "clave": "luz_1",
       "archivo": "luz_1.webp",
-      "x": 1293,
-      "y": 230,
-      "w": 215,
-      "h": 262
+      "x": 2117,
+      "y": 275,
+      "w": 331,
+      "h": 402
     },
     {
       "clave": "arboles",
       "archivo": "arboles.webp",
       "x": 0,
-      "y": 407,
-      "w": 2117,
-      "h": 700
+      "y": 891,
+      "w": 3344,
+      "h": 406
     },
     {
       "clave": "pared",
       "archivo": "pared.webp",
       "x": 0,
-      "y": 896,
-      "w": 2117,
-      "h": 182
+      "y": 1273,
+      "w": 3344,
+      "h": 283
     },
     {
       "clave": "piso",
       "archivo": "piso.webp",
       "x": 0,
-      "y": 1078,
-      "w": 2117,
-      "h": 522
+      "y": 1550,
+      "w": 3344,
+      "h": 754
     }
   ]
 }

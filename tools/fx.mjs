@@ -1,13 +1,15 @@
-// Recorta la hoja de efectos (anim/fx/hoja_efectos.webp, fondo transparente, 5 columnas x 3 filas) en sprites
+// Recorta la hoja de efectos (material/Props/efectos/hoja_efectos.webp, fondo transparente, 5 columnas x 3 filas) en sprites
 // sueltos y los empaqueta en el atlas del juego public/assets/fx.webp + fx.json (formato JSON hash de Phaser).
 // Cada pieza (zona opaca conectada) va a la celda de la grilla donde cae su centro; en la celda de la botella
 // solo queda la botella (la pieza más grande), sin las rayitas de alrededor.
-// Uso: node tools/fx.mjs   (también guarda cada recorte en anim/fx/recortes/ para mirarlos)
+// Uso: node tools/fx.mjs   (también guarda cada recorte en material/_trabajo/fx/ para mirarlos)
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
+import { EFECTOS, TRABAJO } from './rutas.mjs';
 
-const SRC = 'anim/fx/hoja_efectos.webp';
+const SRC = EFECTOS + '/hoja_efectos.webp';
+const RECORTES = TRABAJO + '/fx';
 const COLS = 5, ROWS = 3;
 // nombre de cada celda, fila por fila (null: se ignora)
 const NOMBRES = [
@@ -18,8 +20,8 @@ const NOMBRES = [
 const SOLO_LA_MAS_GRANDE = new Set(['botella']);
 // sprites que vienen en archivos aparte (fondo transparente): reemplazan al de la hoja con el mismo nombre
 const EXTRA = {
-  botella: { file: 'anim/fx/botella_cerveza.webp', height: 360 },
-  botella_verde: { file: 'anim/fx/botella_verde.webp', height: 360 },
+  botella: { file: EFECTOS + '/botella_cerveza.webp', height: 360 },
+  botella_verde: { file: EFECTOS + '/botella_verde.webp', height: 360 },
 };
 // además de la imagen entera, cada pieza suelta (nombre_0, nombre_1...): para tirarlas para distintos lados
 const SEPARAR = new Set(['esquirlas', 'particulas', 'destello']);
@@ -64,7 +66,7 @@ const cellOf = ({ cx, cy }) => {
   return row * COLS + col;
 };
 
-fs.mkdirSync('anim/fx/recortes', { recursive: true });
+fs.mkdirSync(RECORTES, { recursive: true });
 const sprites = [];
 for (let cell = 0; cell < COLS * ROWS; cell++) {
   const name = NOMBRES[cell]; if (!name || EXTRA[name]) continue;
@@ -87,7 +89,7 @@ for (let cell = 0; cell < COLS * ROWS; cell++) {
     data.copy(buf, (y * w + x) * 4, p * 4, p * 4 + 4);
   }
   const png = await sharp(buf, { raw: { width: w, height: h, channels: 4 } }).png().toBuffer();
-  fs.writeFileSync(path.join('anim/fx/recortes', name + '.png'), png);
+  fs.writeFileSync(path.join(RECORTES, name + '.png'), png);
   sprites.push({ name, w, h, png });
   console.log(name.padEnd(18), `${w}x${h}`, `${mine.length} pieza(s)`);
   if (SEPARAR.has(name)) {
@@ -112,7 +114,7 @@ for (let cell = 0; cell < COLS * ROWS; cell++) {
 for (const [name, { file, height }] of Object.entries(EXTRA)) {
   const png = await sharp(file).trim({ threshold: 0 }).resize({ height }).png().toBuffer();
   const m = await sharp(png).metadata();
-  fs.writeFileSync(path.join('anim/fx/recortes', name + '.png'), png);
+  fs.writeFileSync(path.join(RECORTES, name + '.png'), png);
   sprites.push({ name, w: m.width, h: m.height, png });
   console.log(name.padEnd(18), `${m.width}x${m.height}`, '(archivo aparte)');
 }

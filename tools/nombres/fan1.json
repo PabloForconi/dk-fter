@@ -1,0 +1,178 @@
+{
+ "_info": "Videos de Magnific del fan 1 (material/Fans/fan_01/videos), en el juego fan1. Igual que zombie1.json: 'clave' es la carpeta del video entero recortado en material/_trabajo/fan1/videos; desde/hasta/cuadros: node tools/acciones.mjs --nombres tools/nombres/fan1.json --cortes material/_trabajo/fan1/videos. Recortar una acción: npm run recortar -- --nombres tools/nombres/fan1.json --accion fan1_espera --out material/_trabajo/fan1/acciones. Todas con --ref 0: los pies van al pivote según el cuadro 0 del video (parado), como el video entero; si no, una acción que arranca en el aire queda corrida.",
+ "videos": [
+  {
+   "clave": "fan1_espera",
+   "video": "magnific_fan-idle.mov",
+   "nombre": "Fan 1: espera con el celu",
+   "accion": "fan1_espera",
+   "loop": true,
+   "opciones": [
+    "--escala",
+    "0.6",
+    "--espejar",
+    "--ref",
+    "0"
+   ],
+   "desde": 12,
+   "hasta": 53
+  },
+  {
+   "clave": "fan1_camina",
+   "video": "magnific_fan-camina.mov",
+   "nombre": "Fan 1: camina",
+   "accion": "fan1_camina",
+   "loop": true,
+   "opciones": [
+    "--escala",
+    "0.6",
+    "--espejar",
+    "--ref",
+    "0"
+   ],
+   "desde": 23,
+   "hasta": 46,
+   "fijo": true
+  },
+  {
+   "clave": "fan1_corre",
+   "video": "magnific_fan-corre.mov",
+   "nombre": "Fan 1: corre",
+   "accion": "fan1_corre",
+   "loop": true,
+   "opciones": [
+    "--escala",
+    "0.6",
+    "--espejar",
+    "--lienzo",
+    "3",
+    "--ref",
+    "0"
+   ],
+   "desde": 8,
+   "hasta": 31,
+   "fijo": true
+  },
+  {
+   "clave": "fan1_fotos",
+   "video": "magnific_fan-fotos_lejos.mov",
+   "nombre": "Fan 1: levanta el celu para sacar fotos",
+   "accion": "fan1_fotos",
+   "opciones": [
+    "--escala",
+    "0.6",
+    "--espejar",
+    "--ref",
+    "0"
+   ],
+   "desde": 3,
+   "hasta": 14,
+   "fijo": true
+  },
+  {
+   "clave": "fan1_fotos",
+   "video": "magnific_fan-fotos_lejos.mov",
+   "nombre": "Fan 1: saca fotos (loop)",
+   "accion": "fan1_fotosloop",
+   "opciones": [
+    "--escala",
+    "0.6",
+    "--espejar",
+    "--ref",
+    "0"
+   ],
+   "desde": 46,
+   "hasta": 65,
+   "fijo": true,
+   "loop": true
+  },
+  {
+   "clave": "fan1_golpe",
+   "video": "magnific_fan-hit.mov",
+   "nombre": "Fan 1: recibe golpe",
+   "accion": "fan1_golpe",
+   "opciones": [
+    "--escala",
+    "0.6",
+    "--espejar",
+    "--lienzo",
+    "3",
+    "--ref",
+    "0"
+   ],
+   "desde": 3,
+   "hasta": 28,
+   "cuadros": [
+    3,
+    4,
+    5,
+    7,
+    8,
+    8,
+    15,
+    16,
+    16,
+    25,
+    28
+   ]
+  },
+  {
+   "clave": "fan1_selfie",
+   "video": "magnific_fan-selfie.mp4",
+   "nombre": "Fan 1: selfie",
+   "accion": "fan1_selfie",
+   "opciones": [
+    "--escala",
+    "0.6",
+    "--espejar",
+    "--ref",
+    "0"
+   ],
+   "desde": 4,
+   "hasta": 77,
+   "cuadros": [
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    18,
+    21,
+    24,
+    27,
+    30,
+    33,
+    36,
+    39,
+    42,
+    45,
+    48,
+    51,
+    54,
+    57,
+    60,
+    63,
+    66,
+    67,
+    68,
+    69,
+    70,
+    71,
+    72,
+    73,
+    74,
+    75,
+    76,
+    77
+   ],
+   "fijo": true
+  }
+ ]
+}

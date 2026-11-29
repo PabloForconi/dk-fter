@@ -4,6 +4,8 @@
 // - Elegir un enemigo lo deja marcado y vienen de a uno: cuando no queda ninguno vivo, entra otro igual
 //   (por el lado elegido). Tocarlo de nuevo lo desmarca y no viene nadie más.
 // - "Todos juntos" trae uno de cada tipo a la vez (una sola vez). "Juego normal" vuelve a la aparición de siempre.
+// - FAN y SELFIE (debajo del botón DEBUG, siempre a mano; en PC, teclas F y S) traen un fan en cualquier momento,
+//   también en el juego normal, por el lado elegido en el panel.
 import { ENEMY_TYPES, PLAYER } from '../config.js';
 import Enemy from '../entities/Enemy.js';
 import { Bystander } from '../entities/Props.js';
@@ -31,7 +33,10 @@ export default function debugPanel(game) {
     #dbg { position: fixed; z-index: 21; left: max(8px, env(safe-area-inset-left, 0px)); top: max(8px, env(safe-area-inset-top, 0px)); bottom: max(8px, env(safe-area-inset-bottom, 0px));
       width: min(300px, 70vw); overflow: auto; background: rgba(11,13,20,.94); color: #eee; border: 1px solid #3a3657; border-radius: 10px;
       font: 13px system-ui, sans-serif; padding: 10px; display: flex; flex-direction: column; gap: 10px; touch-action: pan-y; }
-    #dbg[hidden], #dbg-btn[hidden] { display: none; }
+    #dbg[hidden], #dbg-btn[hidden], #dbg-quick[hidden] { display: none; }
+    #dbg-quick { position: fixed; z-index: 20; left: max(8px, env(safe-area-inset-left, 0px)); top: calc(50% + 52px); display: flex; flex-direction: column; gap: 6px; }
+    #dbg-quick button { font: 700 11px system-ui, sans-serif; color: #11121a; background: #ffd166; border: 0; border-radius: 8px; padding: 8px 5px; cursor: pointer; }
+    #dbg-quick button:active { transform: scale(.94); }
     #dbg h3 { margin: 0; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #a49fc2; }
     #dbg .row { display: flex; flex-wrap: wrap; gap: 6px; }
     #dbg button { font: 600 13px system-ui, sans-serif; color: #eee; background: #1c1a2b; border: 1px solid #3a3657; border-radius: 7px; padding: 7px 9px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
@@ -71,11 +76,15 @@ export default function debugPanel(game) {
       <button data-a="fan">Fan</button>
       <button data-a="selfie">Fan de la selfie</button>
     </div>`;
-  document.body.append(btn, panel);
+  // Atajos siempre a mano: traer un fan cuando quieras
+  const quick = document.createElement('div');
+  quick.id = 'dbg-quick';
+  quick.innerHTML = '<button data-a="fan" title="Fan (tecla F)">FAN</button><button data-a="selfie" title="Fan de la selfie (tecla S)">SELFIE</button>';
+  document.body.append(btn, panel, quick);
   const $ = (sel) => panel.querySelector(sel);
 
   // que los toques sobre el panel no lleguen al juego
-  for (const el of [btn, panel]) for (const ev of ['pointerdown', 'pointerup', 'touchstart']) el.addEventListener(ev, (e) => e.stopPropagation());
+  for (const el of [btn, panel, quick]) for (const ev of ['pointerdown', 'pointerup', 'touchstart']) el.addEventListener(ev, (e) => e.stopPropagation());
 
   const side = () => (lado || (Math.random() < 0.5 ? -1 : 1));
   const playing = () => scene()?.mode === 'playing';
@@ -130,7 +139,15 @@ export default function debugPanel(game) {
   };
   $('#dbg-speed').addEventListener('input', (e) => setSpeed(e.target.value));
 
-  btn.addEventListener('click', () => { panel.hidden = false; btn.hidden = true; status(); });
+  const fan = (selfie) => { const gs = scene(); if (gs?.mode === 'playing') gs.props.push(new Bystander(gs, side(), false, selfie)); };
+  quick.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b) fan(b.dataset.a === 'selfie'); });
+  window.addEventListener('keydown', (ev) => {
+    if (ev.repeat) return;
+    if (ev.code === 'KeyF') fan(false);
+    else if (ev.code === 'KeyS') fan(true);
+  });
+
+  btn.addEventListener('click', () => { panel.hidden = false; btn.hidden = true; quick.hidden = true; status(); });
   panel.addEventListener('click', (ev) => {
     const b = ev.target.closest('button'); if (!b) return;
     const gs = scene(); hook();
@@ -143,7 +160,7 @@ export default function debugPanel(game) {
       normal = false;
       if (elegido && playing() && !gs.enemies.some((e) => e.alive)) { spawnElegido(); wait = NEXT_DELAY; }
     } else switch (b.dataset.a) {
-      case 'cerrar': panel.hidden = true; btn.hidden = false; break;
+      case 'cerrar': panel.hidden = true; btn.hidden = false; quick.hidden = false; break;
       case 'vel1': setSpeed(1); break;
       case 'todos': {
         if (!playing()) break;
@@ -162,8 +179,8 @@ export default function debugPanel(game) {
         gs.game.events.emit('boss', null);
         break;
       case 'poder': if (playing()) gs.addPower(1); break;
-      case 'fan': if (playing()) gs.props.push(new Bystander(gs, side(), false)); break;
-      case 'selfie': if (playing()) gs.props.push(new Bystander(gs, side(), false, true)); break;
+      case 'fan': fan(false); break;
+      case 'selfie': fan(true); break;
     }
     status();
   });

@@ -3,16 +3,17 @@
 //   - Animaciones del juego: salen del multiatlas public/assets/duki.json (correr antes `npm run atlas`).
 //   - Videos recortados: cada carpeta de --cortes con cuadros <nombre>_NNN.png (salida de `npm run recortar`).
 // Uso: node tools/visor.mjs [--cortes CARPETA] [--escala 0.6]
-//      node tools/visor.mjs --nombres   (solo aplica anim/recortes/nombres.json al manifest, sin rehacer las hojas)
+//      node tools/visor.mjs --nombres   (solo aplica tools/nombres/duki.json al manifest, sin rehacer las hojas)
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { hoja, cuadroRecortado } from './hojas.mjs';
+import { NOMBRES_DUKI, CUADROS_DUKI, buscarVideo } from './rutas.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const S = +opt('escala', 0.6);          // escala respecto del juego (el visor puede agrandar)
-const cortes = opt('cortes', 'anim/recortes');
+const cortes = opt('cortes', CUADROS_DUKI);
 const out = 'tools/visor/datos';
 const MAX_W = 4096;
 
@@ -22,9 +23,9 @@ const LOOP = { idle: 12, walk: 24 };    // como ANIM_LOOP en src/config.js
 
 const sheet = (id, frames) => hoja(frames, { id, out, scale: S, maxW: MAX_W });
 
-// Nombre y orden de los videos según anim/recortes/nombres.json (los que no figuran quedan al final)
+// Nombre y orden de los videos según tools/nombres/duki.json (los que no figuran quedan al final)
 function nombrar(list) {
-  const file = 'anim/recortes/nombres.json';
+  const file = NOMBRES_DUKI;
   const info = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).videos : [];
   const pos = (a) => { const i = info.findIndex((v) => v.clave === a.clave); return i < 0 ? 1e6 : i; };
   for (const a of list) {
@@ -89,8 +90,8 @@ if (fs.existsSync(cortes)) {
     for (const f of files) {
       frames.push(await cuadroRecortado(path.join(dir, f), pivot));
     }
-    const video = fs.readdirSync('anim').find((v) => v.startsWith('magnific_') && v.replace(/-static-locked-off-camera/, '').includes(name.split('_').pop())) || '';
-    list.push({ id: 'video-' + name, clave: name, nombre: name, grupo: 'video', video: video ? 'anim/' + video : '', fps: 24, loop: true, ...(await sheet('video-' + name, frames)) });
+    const video = buscarVideo((v) => v.startsWith('magnific_') && v.replace(/-static-locked-off-camera/, '').includes(name.split('_').pop()));
+    list.push({ id: 'video-' + name, clave: name, nombre: name, grupo: 'video', video: video ? video.split(path.sep).join('/') : '', fps: 24, loop: true, ...(await sheet('video-' + name, frames)) });
     console.log('video', name, frames.length);
   }
 }
