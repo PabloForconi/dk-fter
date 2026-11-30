@@ -5,6 +5,7 @@
  },
  "counts": {
   "backfist": 22,
+  "boom": 39,
   "cross": 20,
   "festejo": 66,
   "frontal_arriba": 44,
@@ -22,6 +23,7 @@
   "rodillazo": 30,
   "uno_dos": 35,
   "upper1": 38,
+  "uppercut2": 39,
   "volado": 41,
   "voladora": 27
  },

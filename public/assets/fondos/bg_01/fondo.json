@@ -1,70 +1,182 @@
 {
-  "ancho": 3344,
-  "alto": 2304,
+  "ancho": 4000,
+  "alto": 2400,
   "capas": [
     {
       "clave": "cielo",
       "archivo": "cielo.webp",
       "x": 0,
       "y": 0,
-      "w": 3344,
-      "h": 2304
+      "w": 4000,
+      "h": 2400
     },
     {
       "clave": "ciudad_atras",
       "archivo": "ciudad_atras.webp",
       "x": 0,
-      "y": 774,
-      "w": 3344,
-      "h": 523
+      "y": 712,
+      "w": 4000,
+      "h": 733
     },
     {
       "clave": "ciudad_adelante",
       "archivo": "ciudad_adelante.webp",
       "x": 0,
-      "y": 327,
-      "w": 3344,
-      "h": 970
+      "y": 612,
+      "w": 4000,
+      "h": 706
+    },
+    {
+      "clave": "antena_ad_01",
+      "archivo": "antena_ad_01.webp",
+      "x": 3700,
+      "y": 594,
+      "w": 36,
+      "h": 36
+    },
+    {
+      "clave": "antena_ad_02",
+      "archivo": "antena_ad_02.webp",
+      "x": 2810,
+      "y": 670,
+      "w": 36,
+      "h": 36
+    },
+    {
+      "clave": "antena_ad_03",
+      "archivo": "antena_ad_03.webp",
+      "x": 2412,
+      "y": 868,
+      "w": 12,
+      "h": 12
+    },
+    {
+      "clave": "antena_ad_04",
+      "archivo": "antena_ad_04.webp",
+      "x": 2404,
+      "y": 860,
+      "w": 28,
+      "h": 28
+    },
+    {
+      "clave": "antena_ad_05",
+      "archivo": "antena_ad_05.webp",
+      "x": 394,
+      "y": 829,
+      "w": 33,
+      "h": 33
+    },
+    {
+      "clave": "antena_ad_06",
+      "archivo": "antena_ad_06.webp",
+      "x": 1377,
+      "y": 667,
+      "w": 33,
+      "h": 33
+    },
+    {
+      "clave": "antena_ad_07",
+      "archivo": "antena_ad_07.webp",
+      "x": 2671,
+      "y": 711,
+      "w": 23,
+      "h": 23
+    },
+    {
+      "clave": "antena_ad_08",
+      "archivo": "antena_ad_08.webp",
+      "x": 2049,
+      "y": 781,
+      "w": 24,
+      "h": 24
+    },
+    {
+      "clave": "antena_ad_09",
+      "archivo": "antena_ad_09.webp",
+      "x": 190,
+      "y": 659,
+      "w": 40,
+      "h": 39
+    },
+    {
+      "clave": "antena_ad_10",
+      "archivo": "antena_ad_10.webp",
+      "x": 753,
+      "y": 710,
+      "w": 40,
+      "h": 39
+    },
+    {
+      "clave": "antena_ad_11",
+      "archivo": "antena_ad_11.webp",
+      "x": 1032,
+      "y": 660,
+      "w": 35,
+      "h": 33
+    },
+    {
+      "clave": "antena_ad_12",
+      "archivo": "antena_ad_12.webp",
+      "x": 1637,
+      "y": 662,
+      "w": 32,
+      "h": 31
+    },
+    {
+      "clave": "antena_ad_13",
+      "archivo": "antena_ad_13.webp",
+      "x": 2133,
+      "y": 769,
+      "w": 30,
+      "h": 30
+    },
+    {
+      "clave": "obelisco",
+      "archivo": "obelisco.webp",
+      "x": 3017,
+      "y": 366,
+      "w": 289,
+      "h": 952
     },
     {
       "clave": "luz_2",
       "archivo": "luz_2.webp",
-      "x": 2354,
-      "y": 270,
+      "x": 2684,
+      "y": 317,
       "w": 102,
       "h": 403
     },
     {
       "clave": "luz_1",
       "archivo": "luz_1.webp",
-      "x": 2117,
-      "y": 275,
+      "x": 2447,
+      "y": 322,
       "w": 331,
       "h": 402
     },
     {
       "clave": "arboles",
       "archivo": "arboles.webp",
-      "x": 0,
-      "y": 891,
-      "w": 3344,
-      "h": 406
+      "x": 80,
+      "y": 981,
+      "w": 3839,
+      "h": 401
     },
     {
       "clave": "pared",
       "archivo": "pared.webp",
       "x": 0,
-      "y": 1273,
-      "w": 3344,
+      "y": 1321,
+      "w": 4000,
       "h": 283
     },
     {
       "clave": "piso",
       "archivo": "piso.webp",
       "x": 0,
-      "y": 1550,
-      "w": 3344,
-      "h": 754
+      "y": 1598,
+      "w": 4000,
+      "h": 802
     }
   ]
 }

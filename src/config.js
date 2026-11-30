@@ -15,32 +15,53 @@ export const PLAYER_X = W / 2;
 // Fondo: capas del PSD del usuario (tools/psd.mjs + tools/fondo.mjs → public/assets/fondos/<nombre>/)
 export const BACKGROUND = {
   name: 'bg_01',
-  scale: 0.52,        // tamaño del arte en el juego (bg_01 es de 3344x2304): la pared (280 px) mide en pantalla lo mismo que
-  //                     la del fondo anterior (182 px a 0.8)
+  scale: 0.52,        // tamaño del arte en el juego (bg_01 es de 4000x2400, bg_01c.psd): la pared (283 px) mide en pantalla
+  //                     lo mismo que la del primer fondo (182 px a 0.8). Más ancho que el anterior (3344): casi no hace falta espejar
   // el cielo va aparte, más abajo para que se vea la luna (está arriba a la izquierda del dibujo, casi en el borde):
   // 'top' es la altura del borde de arriba del cielo en el juego. Alrededor se completa espejado sin repetir la
   // luna (ver drawSky en Background.js): mirrorUp px del PSD para arriba (sobre las columnas 'moon' de la luna,
   // solo de a moonTop px, que no la tocan) y a la izquierda la franja de mirrorLeft px de antes de la luna.
-  sky: { layer: 'cielo', scale: 0.52, top: 40, mirrorUp: 400, mirrorLeft: 400, moon: [420, 620], moonTop: 60 },
-  groundLine: 1554,   // altura en el PSD donde termina la pared y empieza el piso...
+  sky: { layer: 'cielo', scale: 0.52, top: 40, mirrorUp: 400, mirrorLeft: 480, moon: [720, 980], moonTop: 60 },
+  groundLine: 1602,   // altura en el PSD donde termina la pared y empieza el piso...
   groundY: 770,       // ...y donde cae en el juego (los pies están en FLOOR_Y)
   // parallax de cada capa (scrollFactor: 0 = quieta, 1 = se mueve con la cámara) y su profundidad de dibujo
   layers: {
     cielo: [0.05, 0], ciudad_atras: [0.2, 1], ciudad_adelante: [0.4, 2], luz_2: [0.4, 2.1], luz_1: [0.4, 2.2],
-    arboles: [0.6, 2.5], pared: [0.8, 3], piso: [1, 4],   // el piso va inclinado: ver 'floor'
+    obelisco: [0.4, 2.3], arboles: [0.6, 2.5], pared: [0.8, 3], piso: [1, 4],   // el piso va inclinado: ver 'floor'
   },
-  // de las copias espejadas de los costados, mostrar solo esta franja (px del PSD) pegada al borde:
-  // en la ciudad de adelante el obelisco está a ~430 px del borde derecho y no tiene que repetirse
-  mirrorBand: { ciudad_adelante: 420 },
+  // las que empiezan así (las luces de las antenas, antena_ad_NN, una capa cada una) toman el parallax de esa capa
+  layersByPrefix: { antena_: [0.4, 2.05] },
+  // una sola copia, sin las espejadas de los costados (se repetirían): el obelisco y las luces de las antenas
+  single: ['obelisco', 'antena_'],
+  // las luces de las antenas parpadean como balizas: prendidas 'on' s y apagadas 'off' s, seco (sin fundido), cada una
+  // a su ritmo (al azar entre los dos valores); 'slow' multiplica los dos tiempos de cada una, así unas van bastante
+  // más lentas que otras; enabled: false las deja fijas
+  blink: { prefix: 'antena_', enabled: true, on: [1.8, 3], off: [0.7, 1.4], slow: [0.7, 3] },
   // el piso se inclina en perspectiva (va en franjas de 'strip' px del PSD): donde empieza la pared se mueve
   // como ella (topSf), a la altura de los pies como los personajes (1) y más abajo, más rápido
-  floor: { layer: 'piso', topSf: 0.8, strip: 4 },
+  // under: color de un fondo enorme debajo del piso (el de su parte de abajo): con la cámara alejada o inclinada no
+  // se ve el color de la cámara (el verde del cielo) más allá del dibujo
+  floor: { layer: 'piso', topSf: 0.8, strip: 4, under: 0x00030e },
   // reflectores: giran lento y al azar desde la punta fina (pivot, px del PSD), cada uno por su cuenta
   // hasta 'amp' grados para cada lado del dibujo, tardando entre time[0] y time[1] s en cada vaivén
-  // (las luces son las del fondo anterior, agrandadas y puestas sobre el techo del edificio de al lado del obelisco)
+  // (las luces son las del fondo anterior, agrandadas y puestas sobre el techo del edificio de al lado del obelisco;
+  // con bg_01c, corridas +330, +47 px: material/_trabajo/fondo_bg_01c.mjs)
   // blend/alpha: el haz se suma a lo de atrás (modo de fusión ADD, como luz: más brillante en el centro y el cielo se
   // ve a través) con algo de transparencia. En WebGL no cuesta nada extra
-  sway: { layers: { luz_1: [2440, 675], luz_2: [2449, 670] }, amp: 14, time: [2.5, 5.5], blend: 'ADD', alpha: 0.55 },
+  sway: { layers: { luz_1: [2770, 722], luz_2: [2779, 717] }, amp: 14, time: [2.5, 5.5], blend: 'ADD', alpha: 0.55 },
+};
+
+// Neblina de polvo que aparece cada tanto (material/Fondos/polvo_loop_4800x1960.png: empalma de un lado con el otro; en el juego
+// public/assets/fondos/polvo.webp, a la mitad y pasado a blanco grisáceo). Va sobre el piso y detrás de los personajes
+// (dentro del fondo: en el modo diablo también se tiñe). Cada every s (al azar) aparece con un fundido de fade s, pasa
+// de un lado al otro a speed px/s, se queda time s y se va con otro fundido igual. bottom: dónde cae el borde de abajo del dibujo en el mundo
+export const DUST = {
+  enabled: true, file: 'assets/fondos/polvo.webp', scale: 1.1, bottom: 1110, depth: 4.3, alpha: 0.4,
+  // como una neblina que aparece cada tanto en la pelea: lenta, con aparición y desaparición muy lentas, y se queda
+  // un buen rato (pedido del usuario: primero eran ráfagas de unos segundos)
+  first: [10, 20], every: [25, 50], time: [15, 30], speed: [60, 110], fade: 4,
+  trial: [], trialGap: 3,   // prueba: las primeras ráfagas a estas velocidades (x la normal), para comparar
+  hide: 0.5,                // al disparar el FLOW se va en estos s (la próxima, con la espera de siempre)
 };
 
 // Textos: Bangers (va incluida en el juego, BootScene la carga antes de crear cualquier texto)
@@ -75,7 +96,7 @@ export const PIVOT_FALLBACK = { x: 0.3082, y: 0.9836 };
 
 // Cantidad de frames: sale de public/assets/duki.json (meta.counts). Acá solo fps y loop.
 export const ANIM_FPS = 24;
-export const ANIM_LOOP = { idle: 24, walk: 24 };   // animaciones en loop y su fps (la guardia nueva va a 24)
+export const ANIM_LOOP = { idle: 28, walk: 24 };   // animaciones en loop y su fps (la guardia, un poco acelerada: el video va a 24)
 
 export const PLAYER = {
   scale: 1,
@@ -144,6 +165,9 @@ export const STRIKES = {
   kick1:   { key: 'kick1',   type: 'kick',  contactTime: 0.09, recoverSpeed: 1.6, damage: 1, knockback: 160 },   // las patadas comunes pegan como la piña: la diferencia es el empujón
   kick2:   { key: 'kick2',   type: 'kick',  contactTime: 0.09, recoverSpeed: 1.6, damage: 1, knockback: 200 },
   upper1:  { key: 'upper1',  type: 'punch', finisher: true, commit: true, speed: 1.3, damage: 99, knockback: 300 },
+  // uppercut parado (Duki_uppercut_magenta): otra variante del uppercut contra los altos. El impacto en el cuadro de la
+  // estela (16): medido solo daría el 14, con el puño adelante antes de subir
+  uppercut2: { key: 'uppercut2', type: 'punch', finisher: true, commit: true, speed: 1.3, damage: 99, knockback: 300, contactFrame: 16 },
   kickfin: { key: 'kickfin', type: 'kick',  finisher: true, commit: true, speed: 1.3, damage: 99, knockback: 380, sweep: true },
   // Animaciones nuevas (videos de Magnific): ver ACCIONES más abajo para cuándo sale cada una
   // uno-dos con paso: jab y directo en una animación, dos impactos (contactFrame y contactFrame2, medidos al cargar)
@@ -159,6 +183,9 @@ export const STRIKES = {
   voladora:       { key: 'voladora',       type: 'kick',  finisher: true, commit: true, speed: 1.3, damage: 99, knockback: 420, heavyRecover: 0.8, minWindup: 0.35 },   // la caída del salto, más lenta
   // el impacto en lo más alto del giro (cuadro 18), no cuando cae con la pierna más estirada (26, lo que mediría solo)
   giratoria_aire: { key: 'giratoria_aire', type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 380, sweep: true, contactFrame: 18 },
+  // FLOW: la carga (boom: se agacha, junta fuerza y se levanta) y la giratoria en el aire, en una sola animación que
+  // arma BootScene; el impacto, en el de la giratoria (BootScene pone contactFrame = cuadros de boom + 18)
+  flow:           { key: 'flow',           type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 380, sweep: true },
   // rodillazo al zafar del agarre: a velocidad que se vea (antes llegaba en 0,1 s, 6 veces acelerado) y mientras dura
   // (hasta el último cuadro) los toques no hacen nada, así no lo corta el machaque de zafar
   rodillazo:      { key: 'rodillazo',      type: 'kick',  contactTime: 0.28, recoverSpeed: 1.2, damage: 2, knockback: 220 },
@@ -168,7 +195,7 @@ export const CHAINS = {
   kick: ['kick1', 'kick2'],
 };
 export const FINISHERS = {      // golpe pesado (cada HEAVY.every) y remate: uno al azar entre los que llegan al enemigo
-  punch: ['upper1', 'volado', 'backfist'],
+  punch: ['upper1', 'uppercut2', 'volado', 'backfist'],
   kick: ['kickfin', 'patada_alta', 'lateral_larga', 'voladora'],
 };
 
@@ -189,7 +216,7 @@ export const ACCIONES = {
   // se queda agachado un poco más antes de saltar)
   antiAir: { key: 'voladora', meetDist: 260, minWindup: 0.07, maxWindup: 0.55,
     strike: { finisher: false, contactTime: 0.16, recoverSpeed: 0.8, damage: 2, knockback: 200, step: 0 } },   // la caída, más lenta
-  power: 'giratoria_aire',     // el PODER
+  power: 'flow',               // el PODER (FLOW): la carga y la giratoria en el aire (ver STRIKES.flow)
   escape: 'rodillazo',    // al zafar del agarre
   // festeja (jefe derrotado, oleada nueva) si no hay enemigos más cerca que clearDist: empieza 'delay' s después del
   // golpe (o cuando termina la cámara lenta), se ve completo y se queda 'hold' s en la pose final; después el cartel
@@ -200,8 +227,9 @@ export const ACCIONES = {
   hurtSpeed: 1.2,
   // al perder la última vida Duki se queda congelado en este cuadro del golpe recibido (cara de dolor)
   hurtPain: { golpe_cara: 5, golpe_cuerpo: 6 },
-  // remate de piña: uppercut a los más altos que Duki (escala >= tallScale: agarrador, duro, bruto, jefe), puño giratorio al resto
-  punchByHeight: { tallScale: 1.1, tall: 'upper1', normal: 'backfist' },
+  // remate de piña (uno al azar de la lista): a los más altos que Duki (escala >= tallScale: agarrador, duro, bruto,
+  // jefe) el uppercut agachado o el parado; al resto, el puño giratorio o el uppercut parado (va con cualquiera)
+  punchByHeight: { tallScale: 1.1, tall: ['upper1', 'uppercut2'], normal: ['backfist', 'uppercut2'] },
 };
 
 // Barra de poder: se carga pegando y se dispara tocando izquierda y derecha a la vez
@@ -210,7 +238,22 @@ export const POWER = {
   perHit: 0.018,         // carga por golpe que conecta (~55 golpes = llena)
   perKill: 0.012,        // extra por enemigo derrotado
   holdTime: 0.3,         // hay que mantener apretados los dos lados a la vez este tiempo (así no sale solo por tocar rápido)
-  speed: 1.3,            // velocidad de la animación (patada giratoria completa en cámara lenta)
+  speed: 1.3,            // velocidad de la animación (la carga y la caída después del impacto)
+  kickSpeed: 0.8,        // la patada, desde que despega hasta el impacto: más lenta (el video va a 24 cuadros por segundo:
+  //                        más lenta que ~0,6 se vería a saltos)
+  // la animación del FLOW (BootScene la arma): la carga hasta el cuadro boomTo (abierto juntando fuerza; elegido por
+  // el usuario), quieto ahí holdFrames cuadros más (un momentito antes de saltar), y la giratoria desde kickFrom
+  // (agachado antes de saltar; sin la preparación desde la guardia, que quedaba rara). jumpFrame: cuadro de la
+  // giratoria en que despega (ahí la cámara empieza a alejarse). La cámara se acerca al ritmo de la carga y llega
+  // al máximo en boomTo
+  boomTo: 26, holdFrames: 18, kickFrom: 8, jumpFrame: 8,   // del 26 directo al 8 (ya despegando): pedido del usuario
+  // temblor del impacto: arranca en 'intensity' y se va apagando en 'steps' pasos; dura 'time' s, menos de lo que tarda
+  // Duki en caer al piso (pedido del usuario: antes temblaba parejo 0,45 s y seguía con Duki ya en el suelo)
+  // en la pausa antes del salto (holdFrames) todo tiembla de chargeShake[0] a [1] px de pantalla, cada vez más, y se
+  // corta al saltar (con el shake de Phaser y una pausa de 0,28 s no se sentía)
+  chargeShake: [3, 16],
+  shakeFrom: 24,          // el temblor arranca en este cuadro de la carga (cuando abre la boca), un par antes de la pausa
+  shake: { intensity: 0.02, time: 0.22, steps: 4 },   // (cae en el cuadro 27 de la giratoria: ~0,29 s después del impacto)
 };
 
 // Furia: cuando te acosan muchos enemigos, Duki se acelera unos segundos y deja una estela de fantasmas.

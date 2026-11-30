@@ -335,7 +335,9 @@ export default class GameScene extends Phaser.Scene {
       let keys = FINISHERS[type];
       if (type === 'punch') {
         const P = ACCIONES.punchByHeight, tall = target.type.scale >= P.tallScale;
-        keys = kill ? [tall ? P.tall : P.normal] : keys.filter((k) => k !== (tall ? P.normal : P.tall));
+        const mine = tall ? P.tall : P.normal, other = tall ? P.normal : P.tall;
+        // remate: los de su altura; pesado: todos menos los que son solo de la otra altura
+        keys = kill ? mine : keys.filter((k) => mine.includes(k) || !other.includes(k));
       }
       const all = keys.map((k) => STRIKES[k]);
       const ok = all.filter(reaches);
@@ -441,18 +443,20 @@ export default class GameScene extends Phaser.Scene {
     this.slowSide = side;
   }
 
-  // Zoom del poder: acercar -> (impacto) alejar de más -> sostener -> volver al zoom normal
+  // Zoom del poder: acercar mientras carga -> (despega el salto) alejar de más hasta el impacto -> sostener -> volver
   powerZoom(t) {
     const P = this.powerCam, C = CAMERA, E = Phaser.Math.Easing, L = Phaser.Math.Linear;
     const inZoom = C.baseZoom + C.powerZoomIn;
-    if (t < P.contactAt) {
-      const p = Phaser.Math.Clamp((t - P.start) / (P.contactAt - P.start) * 1.6, 0, 1);
-      return L(P.from, inZoom, E.Cubic.Out(p));
+    const jump = Math.min(P.jumpAt, P.contactAt), out = Math.max(C.powerOutTime, P.contactAt - jump);
+    if (t < jump) {
+      // se acerca al ritmo de la carga: llega al máximo cuando termina (kickAt) y se queda en la pausa antes del salto
+      const p = Phaser.Math.Clamp((t - P.start) / Math.max(0.05, Math.min(P.kickAt, jump) - P.start), 0, 1);
+      return L(P.from, inZoom, E.Sine.InOut(p));
     }
-    const k = t - P.contactAt;
-    if (k < C.powerOutTime) return L(inZoom, C.powerZoomOut, E.Cubic.Out(k / C.powerOutTime));
-    if (k < C.powerOutTime + C.powerHold) return C.powerZoomOut;
-    const p = (k - C.powerOutTime - C.powerHold) / C.powerBackTime;
+    const k = t - jump;
+    if (k < out) return L(inZoom, C.powerZoomOut, E.Cubic.Out(k / out));
+    if (k < out + C.powerHold) return C.powerZoomOut;
+    const p = (k - out - C.powerHold) / C.powerBackTime;
     if (p >= 1) { this.powerCam = null; return C.baseZoom; }
     return L(C.powerZoomOut, C.baseZoom, E.Cubic.InOut(p));
   }
@@ -479,9 +483,12 @@ export default class GameScene extends Phaser.Scene {
     if (this.grab) this.endGrab();
     this.power = 0;
     this.bump('powers');
+    this.dust?.hide();   // la neblina no tapa la carga
     const strike = { ...STRIKES[ACCIONES.power], speed: POWER.speed, slow: true };
-    const windup = strike.contactFrame / (24 * strike.speed);
-    const total = strike.frameCount / (24 * strike.speed);
+    // la carga va a POWER.speed y desde que despega hasta el impacto, más lenta (POWER.kickSpeed)
+    const jf = strike.jumpFrame ?? strike.contactFrame, ks = POWER.kickSpeed ?? strike.speed;
+    const windup = jf / (24 * strike.speed) + (strike.contactFrame - jf) / (24 * ks);
+    const total = windup + (strike.frameCount - strike.contactFrame) / (24 * strike.speed);
     this.player.returnHome(0);
     this.player.strike(strike, windup);
     for (const e of this.enemies) if (e.alive) e.locked = true;
@@ -494,7 +501,10 @@ export default class GameScene extends Phaser.Scene {
     this.startSlowCam(0);
     this.slowFocus = CAMERA.slowFocusY;   // el poder tiene su propio zoom: plano entero
     // Cámara propia del poder (sin franjas de cine): se acerca, y al impacto se aleja de más y vuelve
-    this.powerCam = { start: t, contactAt: t + windup, from: this.baseZoom };
+    // kickAt: cuando termina la carga (boom) y empieza la patada; jumpAt: cuando despega (la cámara se aleja)
+    const fr = (n) => (n ?? 0) / (24 * strike.speed);
+    this.powerCam = { start: t, contactAt: t + windup, kickAt: t + fr(strike.chargeFrames), jumpAt: t + fr(jf), kickSpeed: ks,
+      shakeAt: t + fr(Math.min(POWER.shakeFrom ?? strike.chargeFrames, strike.chargeFrames)), from: this.baseZoom };
     this.game.events.emit('power');
     sound.slowmo(total);
     this.emitHud();
@@ -503,11 +513,12 @@ export default class GameScene extends Phaser.Scene {
 
   powerBlast() {
     this.powerAt = null;
+    if (this.player.sprite.anims.currentAnim?.key === STRIKES[ACCIONES.power].key) this.player.sprite.anims.timeScale = POWER.speed;   // cae a la velocidad de siempre
     const reach = (W / 2) / CAMERA.powerZoomOut + 80;   // todo lo que se ve con la cámara alejada
     const victims = this.enemies.filter((e) => e.alive && e.dist() <= reach);
     const blast = { ...STRIKES[ACCIONES.power], power: true };
     victims.forEach((v, i) => this.hitEnemy(v, blast, i));
-    this.fx(this.player.sprite.x, FLOOR_Y - 220, 'anillo', { scale: 0.7, grow: 3.2, dur: 600, spin: true, depth: 11 });
+    // (el anillo grande de la hoja de efectos que salía delante de Duki se sacó a pedido del usuario)
     for (const e of this.enemies) e.locked = false;
     for (const p of this.props) if (p.kind === 'bottle') p.shatter();
     this.power = 0;
@@ -518,8 +529,12 @@ export default class GameScene extends Phaser.Scene {
     sound.power();
     const ring = this.fxObj(this.add.circle(this.player.sprite.x, FLOOR_Y - 200, 60)).setStrokeStyle(18, 0xffd166, 1).setDepth(12);
     this.tweens.add({ targets: ring, scale: 14, alpha: 0, duration: 600, ease: 'Cubic.out', onComplete: () => ring.destroy() });
-    this.cameras.main.shake(450, 0.02);
-    this.announce(victims.length > 1 ? 'FLOW x' + victims.length + '!' : 'FLOW!', 72);
+    // temblor que se va apagando y termina antes de que Duki caiga al piso (POWER.shake)
+    const SH = POWER.shake, step = SH.time / SH.steps;
+    for (let i = 0; i < SH.steps; i++) {
+      this.time.delayedCall(i * step * 1000, () => this.cameras.main.shake(step * 1000 + 20, SH.intensity * (1 - i / SH.steps), true));
+    }
+    // (sin cartel FLOW!: pedido del usuario)
     this.game.events.emit('powerBlast');
     this.emitHud();
   }
@@ -901,7 +916,9 @@ export default class GameScene extends Phaser.Scene {
     };
     this.spawnTimer = Math.max(this.spawnTimer, fest ? fest + WAVE.afterFest : WAVE.rest);
     if (!fest) this.celebrateUntil = this.now() + WAVE.rest;
-    if (fest) this.time.delayedCall(fest * 1000, show); else show();
+    // el cartel WAVE N entra apenas la cámara empieza a alejarse del festejo (y al pasar detrás de Duki, él vuelve a
+    // la guardia: festejoRelease), así el cambio de pose y el cartel aprovechan ese movimiento
+    if (fest) this.time.delayedCall(Math.max(0, this.festBackAt - this.now()) * 1000, show); else show();
   }
 
   // ¿Esta oleada la cierra el jefe?
@@ -1106,6 +1123,7 @@ export default class GameScene extends Phaser.Scene {
       cam.until = this.now() + dur + F.hold;
     });
     const total = delay + dur + F.hold + WAVE.zoomOut;
+    this.festBackAt = t + delay + dur + F.hold;          // cuando la cámara empieza a volver (ahí entra el cartel WAVE N)
     this.celebrateUntil = t + total + WAVE.afterFest;   // ni el jefe ni las presentaciones entran antes
     return total;
   }
@@ -1544,6 +1562,11 @@ export default class GameScene extends Phaser.Scene {
       this.bottleHit = null;
       if (b.alive && b.state === 'fly') this.deflectBottle(b);
     }
+    // FLOW: desde que despega, la patada más lenta (hasta el impacto; después vuelve a POWER.speed)
+    if (this.powerCam && !this.powerCam.slowKick && t >= this.powerCam.jumpAt && this.powerAt !== null) {
+      this.powerCam.slowKick = true;
+      if (this.player.sprite.anims.currentAnim?.key === STRIKES[ACCIONES.power].key) this.player.sprite.anims.timeScale = this.powerCam.kickSpeed;
+    }
     if (this.powerAt !== null && t >= this.powerAt) this.powerBlast();
     if (this.mode === 'intro' && t - this.introStart >= CAMERA.introTime) this.setMode('playing');
 
@@ -1641,18 +1664,27 @@ export default class GameScene extends Phaser.Scene {
       const k = slowCam ? CAMERA.slowLerp : festBack ? CAMERA.festejoLerp : 0.97;   // al rematar el zoom entra más rápido
       this.baseZoom += (target - this.baseZoom) * (1 - Math.pow(k, dt * 60));
     }
+    // FLOW: en la pausa antes del salto todo tiembla, poquito al principio y cada vez más (carga de ki); al saltar se
+    // corta. Px al azar en cada cuadro, sumados al encuadre de abajo (el shake de Phaser casi no se notaba)
+    let kiX = 0, kiY = 0;
+    if (this.powerCam && t >= this.powerCam.shakeAt && t < this.powerCam.jumpAt) {
+      const P = this.powerCam, [a0, a1] = POWER.chargeShake, p = (t - P.shakeAt) / Math.max(0.05, P.jumpAt - P.shakeAt);
+      const amp = Phaser.Math.Linear(a0, a1, p) / this.baseZoom;
+      kiX = (Math.random() * 2 - 1) * amp; kiY = (Math.random() * 2 - 1) * amp;
+    }
     const zoom = this.baseZoom + this.camPunch + this.camHurt;
 
     cam.setZoom(zoom);
     // Inclinación dramática durante la cámara lenta
-    const tiltTarget = slowCam || (this.powerCam && t < this.powerCam.contactAt) ? this.slowTilt : 0;
+    // (el FLOW, nunca: ni en la carga ni en la patada; pedido del usuario)
+    const tiltTarget = this.powerCam ? 0 : slowCam ? this.slowTilt : 0;
     this.camTilt = (this.camTilt || 0) + (tiltTarget - (this.camTilt || 0)) * (1 - Math.pow(slowCam ? 0.9 : 0.85, dt * 60));
     // Flotación: vaivén suave, como de cámara en mano (ondas lentas de distinta frecuencia, con el reloj real)
     const fl = CAMERA.float, ft = this.time.now / 1000 * fl.speed;
     const wave = (a, b, c) => (Math.sin(ft * a + c) + 0.6 * Math.sin(ft * b + c * 2.3)) / 1.6;
     cam.rotation = this.camTilt + Phaser.Math.DegToRad(fl.tilt * wave(0.31, 0.73, 2.1));
     this.camKick = (this.camKick || 0) * Math.pow(CAMERA.kickDecay, dt * 60);
-    cam.scrollX = this.camX + fl.x * wave(0.43, 1.07, 0) - this.camKick;
+    cam.scrollX = this.camX + fl.x * wave(0.43, 1.07, 0) - this.camKick + kiX;
     // Mantiene fija la altura del pecho al hacer zoom, así los pies no se van de cuadro. En cámara lenta
     // (más zoom y franjas de cine) centra a Duki en la pantalla para que entre entero entre las franjas.
     // En el festejo también, con Duki entero.
@@ -1663,7 +1695,7 @@ export default class GameScene extends Phaser.Scene {
     this.slowBlend = (this.slowBlend || 0) + ((slowCam || festOn ? 1 : 0) - (this.slowBlend || 0)) * (1 - Math.pow(blendK, dt * 60));
     const normalY = (CAMERA.focusY - H / 2) * (1 - 1 / zoom);
     cam.scrollY = Phaser.Math.Linear(normalY, (this.camFocus ?? CAMERA.slowFocusY) - H / 2, this.slowBlend)
-      + fl.y * wave(0.37, 0.91, 1.4);
+      + fl.y * wave(0.37, 0.91, 1.4) + kiY;
     this.fitTextLayers();
   }
 

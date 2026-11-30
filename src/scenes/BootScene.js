@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { W, H, ANIM_FPS, ANIM_LOOP, STRIKES, CHAINS, PLAYER, COMBO, ENEMY, ENEMY_SPRITES, FAN_SPRITES } from '../config.js';
+import { W, H, ANIM_FPS, ANIM_LOOP, STRIKES, CHAINS, PLAYER, COMBO, ENEMY, ENEMY_SPRITES, FAN_SPRITES, POWER } from '../config.js';
 
 // Personajes con arte además de Duki (enemigos y fans): un multiatlas cada uno (tools/build-atlas.mjs --nombre)
 const SPRITES = { ...ENEMY_SPRITES, ...FAN_SPRITES };
@@ -53,6 +53,17 @@ export default class BootScene extends Phaser.Scene {
       }
     }
     makeShadowTexture(this);
+    // FLOW: la carga (boom) y la giratoria en el aire en una sola animación; el impacto, en el de la giratoria
+    const boom = this.anims.get('boom'), gir = this.anims.get('giratoria_aire');
+    if (boom && gir && !this.anims.exists('flow')) {
+      const b = boom.frames.slice(0, POWER.boomTo + 1), k = gir.frames.slice(POWER.kickFrom);
+      const charge = b.length;
+      for (let i = 0; i < (POWER.holdFrames ?? 0); i++) b.push(boom.frames[POWER.boomTo]);   // quieto un momentito
+      this.anims.create({ key: 'flow', frames: [...b, ...k].map((af) => ({ key: 'duki', frame: af.frame.name })), frameRate: ANIM_FPS, repeat: 0 });
+      STRIKES.flow.contactFrame = b.length + STRIKES.giratoria_aire.contactFrame - POWER.kickFrom;
+      STRIKES.flow.chargeFrames = charge;                                // hasta acá, la carga (la cámara se acerca)
+      STRIKES.flow.jumpFrame = b.length + POWER.jumpFrame - POWER.kickFrom;   // despega (la cámara se aleja)
+    }
     this.measureStrikes(meta.pivot);
     this.scene.start('game');
   }
