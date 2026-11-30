@@ -34,7 +34,7 @@ export default class Player {
   // Siempre a velocidad 1: si no, Phaser le deja la velocidad del último golpe (timeScale) y el idle
   // se ve acelerado o lento según lo que hayas hecho antes
   idle() { this.sprite.play({ key: 'idle', timeScale: 1 }); }
-  celebrate() { if (this.scene.anims.exists('festejo')) this.sprite.play({ key: 'festejo', timeScale: 1 }); }
+  celebrate() { if (this.scene.anims.exists('festejo')) this.sprite.play({ key: 'festejo', timeScale: ACCIONES.festejo.speed ?? 1 }); }
 
   face(dir) {
     this.dir = dir;

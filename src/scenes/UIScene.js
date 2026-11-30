@@ -35,6 +35,8 @@ export default class UIScene extends Phaser.Scene {
     this.bestText.setY(this.scoreText.y + this.inkRows(this.scoreText).bottom + 12 - this.inkRows(this.bestText).top);
 
     // Barra de poder arriba al centro
+    // brillo detrás de la barra cuando está llena (late)
+    this.powerGlow = this.add.rectangle(W / 2, 46, BAR_W + 16, BAR_H + 14, FLOW_FULL, 0.5).setVisible(false);
     this.powerBg = this.add.rectangle(W / 2, 46, BAR_W, BAR_H, FLOW_BASE, 0.85);
     this.powerFill = this.add.rectangle(W / 2 - BAR_W / 2, 46, BAR_W, BAR_H, FLOW_FILL).setOrigin(0, 0.5).setScale(0, 1);
     // dos copias del texto, recortadas donde termina el relleno (updateFlowLabel): clara sobre la base, oscura encima
@@ -93,6 +95,8 @@ export default class UIScene extends Phaser.Scene {
     this.overlay = this.add.container(0, 0, [this.dim, this.title, this.divider, this.sub, this.cta, this.pcHint]).setDepth(8);
 
     this.fightText = back(W / 2, H / 2 - 60, 'FIGHT!', 290, TITLE, { strokeThickness: 24 }).setOrigin(0.5).setVisible(false);
+    // WAVE N: del tamaño de FIGHT! y con la misma entrada (amarillo)
+    this.waveText = back(W / 2, H / 2 - 60, 'WAVE 2', 290, '#ffd166', { strokeThickness: 24 }).setOrigin(0.5).setVisible(false);
 
     // Versión siempre visible, para que todos sepan qué build están probando
     this.versionText = txt(W / 2, H - 16, __APP_VERSION__, 22, '#ffffff', { strokeThickness: 5 }).setOrigin(0.5, 1).setAlpha(0.45).setDepth(10);
@@ -104,14 +108,14 @@ export default class UIScene extends Phaser.Scene {
 
     // La interfaz de la partida va junta en un contenedor: en cámara lenta (remate o poder) se esconde con un fundido
     // y solo queda el cartel de la jugada (FINISH!...); vuelve al terminar (ver update)
-    this.hud = this.add.container(0, 0, [this.hearts, this.scoreText, this.bestText, this.powerBg, this.powerFill,
+    this.hud = this.add.container(0, 0, [this.hearts, this.scoreText, this.bestText, this.powerGlow, this.powerBg, this.powerFill,
       this.powerLabel, this.powerLabelDark, this.powerHint, this.comboText, this.multText, this.hints, this.bossLabel, this.bossBg, this.bossFill,
       this.versionText, this.muteText]).setDepth(2);
 
     const handlers = {
       hud: this.onHud, mode: this.onMode, hurt: this.onHurt, finisher: this.onFinisher,
       powerReady: this.onPowerReady, powerBlast: this.onPowerBlast, muted: this.onMuted, rage: this.onRage,
-      grab: this.onGrab, boss: this.onBoss, wave: this.onWave, announce: this.onAnnounce,
+      grab: this.onGrab, boss: this.onBoss, wave: this.onWave, announce: this.onAnnounce, paused: this.onPaused,
     };
     const ev = this.game.events;
     for (const [name, fn] of Object.entries(handlers)) ev.on(name, fn, this);
@@ -124,7 +128,9 @@ export default class UIScene extends Phaser.Scene {
 
   onHud(h) {
     this.drawHearts(h.lives, h.maxLives);
-    this.scoreText.setText(h.score.toLocaleString('es-AR'));
+    // el puntaje "rueda" hasta el nuevo valor (update); al empezar otra partida, de una
+    this.scoreTarget = h.score;
+    if (this.scoreShown == null || h.score < this.scoreShown) { this.scoreShown = h.score; this.scoreText.setText(h.score.toLocaleString('es-AR')); }
     this.bestText.setText('RÉCORD ' + h.best.toLocaleString('es-AR'));
     const showCombo = h.combo >= 2;
     this.comboText.setText(showCombo ? 'COMBO x' + h.combo : '');
@@ -143,6 +149,14 @@ export default class UIScene extends Phaser.Scene {
     const full = p >= 1;
     this.powerHint.setVisible(full);
     this.powerFill.setFillStyle(full ? FLOW_FULL : FLOW_FILL);
+    // llena: brillo que late detrás de la barra
+    if (full && !this.powerGlow.visible) {
+      this.powerGlow.setVisible(true).setAlpha(0.2);
+      this.tweens.add({ targets: this.powerGlow, alpha: 0.75, duration: 380, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    } else if (!full && this.powerGlow.visible) {
+      this.tweens.killTweensOf(this.powerGlow);
+      this.powerGlow.setVisible(false);
+    }
   }
 
   onPowerReady() {
@@ -186,7 +200,7 @@ export default class UIScene extends Phaser.Scene {
     if (b.intro) this.showBig('¡JEFE!', '#ff3c5a');
   }
 
-  onWave(n) { this.showBig('WAVE ' + n, '#ffd166'); }
+  onWave(n) { this.waveText.setText('WAVE ' + n); this.slam(this.waveText, false); }
 
   // Carteles de la jugada (FINISH!, ¡PODER!...): arriba al centro, en blanco, con la misma animación que los puntos
   // (POPUP), detrás de los personajes y en px de pantalla (GameScene.textBack), así el zoom de la cámara lenta no los corta
@@ -217,6 +231,22 @@ export default class UIScene extends Phaser.Scene {
     }
     const k = text.displayHeight / c.height;
     return top < 0 ? { top: 0, bottom: text.displayHeight } : { top: top * k, bottom: (bottom + 1) * k };
+  }
+
+  // Pausa (GameScene.pauseGame): pantalla oscura con PAUSA; tocar o cualquier tecla sigue
+  onPaused(on) {
+    if (!on) { this.overlay.setVisible(false); return; }
+    this.tweens.killTweensOf(this.overlay);
+    this.overlay.setVisible(true).setAlpha(1);
+    this.dim.setFillStyle(0x000000, 0.6);
+    this.title.setText('PAUSA');
+    this.divider.setVisible(true);
+    this.sub.setText('');
+    this.pcHint.setVisible(false);
+    this.cta.setText('TOCÁ PARA SEGUIR');
+    const go = () => { this.input.off('pointerdown', go); this.input.keyboard?.off('keydown', go); this.gameScene.resumeGame(); };
+    // un instante después, para que el toque que la causó (si hubo) no la saque
+    this.time.delayedCall(150, () => { this.input.once('pointerdown', go); this.input.keyboard?.once('keydown', go); });
   }
 
   onMuted(muted) {
@@ -281,8 +311,12 @@ export default class UIScene extends Phaser.Scene {
 
   // Cartel de FIGHT! cuando la cámara termina de alejarse: entra por delante de Duki, se acomoda detrás y al irse
   // vuelve a pasar por delante
-  showFight() {
-    const f = this.fightText, gs = this.gameScene, F = FIGHT_TEXT;
+  showFight() { this.slam(this.fightText, true); }
+
+  // Entrada de cartel grande (FIGHT!, WAVE): desde muy grande, golpe seco detrás de Duki y sale hacia la cámara.
+  // sound: el golpe de FIGHT! (WAVE ya tiene su sonido al empezar la oleada)
+  slam(f, withSound) {
+    const gs = this.gameScene, F = FIGHT_TEXT;
     const layer = (front) => {
       const to = front ? gs.textFront : gs.textBack;
       if (f.parentContainer === to) return;
@@ -299,7 +333,7 @@ export default class UIScene extends Phaser.Scene {
       onUpdate: (tw) => { if (tw.data[0].progress >= F.backAt) layer(false); },
       onComplete: () => {
         layer(false);
-        sound.fight();
+        if (withSound) sound.fight();
         gs.cameras.main.shake(F.shake[0], F.shake[1]);
         // vuelve hacia la cámara rápido: pasa delante de Duki apenas arranca y se va
         this.tweens.add({
@@ -317,6 +351,10 @@ export default class UIScene extends Phaser.Scene {
 
   // Golpe recibido: destello rojo fuerte en toda la pantalla, dos pulsos
   onHurt() {
+    // los corazones tiemblan
+    this.tweens.killTweensOf(this.hearts);
+    this.hearts.x = 0;
+    this.tweens.add({ targets: this.hearts, x: { from: -9, to: 9 }, duration: 45, yoyo: true, repeat: 3, onComplete: () => { this.hearts.x = 0; } });
     this.tweens.killTweensOf(this.hurtFlash);
     this.hurtFlash.setFillStyle(0xff1030, 0.55);
     this.tweens.add({
@@ -360,6 +398,11 @@ export default class UIScene extends Phaser.Scene {
 
   update(time, delta) {
     this.updateFlowLabel();
+    if (this.scoreTarget != null && this.scoreShown !== this.scoreTarget) {
+      const d = this.scoreTarget - this.scoreShown;
+      this.scoreShown = Math.abs(d) < 1 ? this.scoreTarget : this.scoreShown + Math.sign(d) * Math.max(1, Math.abs(d) * (1 - Math.pow(0.85, delta / 16.7)));
+      this.scoreText.setText(Math.round(this.scoreShown).toLocaleString('es-AR'));
+    }
     // En cámara lenta la interfaz se va (rápido) y después vuelve (más despacio); también mientras Duki festeja (el zoom
     // del festejo: vuelve cuando la cámara se aleja) y al morir (no hace falta y molesta en la pantalla final; vuelve
     // al empezar otra partida)

@@ -68,6 +68,12 @@ export default class GameScene extends Phaser.Scene {
     this.textBack = this.add.container(0, 0).setScrollFactor(0).setDepth(8.4);
     this.textFront = this.add.container(0, 0).setScrollFactor(0).setDepth(13);
 
+    // pausa automática al cambiar de app o perder el foco
+    const pause = () => this.pauseGame();
+    this.game.events.on('hidden', pause);
+    window.addEventListener('blur', pause);
+    this.events.once('destroy', () => { this.game.events.off('hidden', pause); window.removeEventListener('blur', pause); });
+
     this.scene.launch('ui');
   }
 
@@ -82,7 +88,29 @@ export default class GameScene extends Phaser.Scene {
     }
   }
 
-  now() { return this.time.now / 1000; }
+  // (sin el tiempo que estuvo en pausa: el reloj de la escena salta al volver)
+  now() { return this.time.now / 1000 - (this.pausedTime || 0); }
+
+  // Pausa automática: si cambiás de app, se apaga la pantalla o la ventana pierde el foco en plena partida. Sigue
+  // tocando la pantalla (UIScene)
+  pauseGame() {
+    if (this.mode !== 'playing' || this.paused) return;
+    this.paused = true;
+    this.pauseStart = this.game.loop.time;
+    this.held?.clear?.(); this.keysHeld = {};
+    this.scene.pause();
+    sound.ctx?.suspend?.();
+    this.game.events.emit('paused', true);
+  }
+
+  resumeGame() {
+    if (!this.paused) return;
+    this.paused = false;
+    this.pausedTime = (this.pausedTime || 0) + (this.game.loop.time - this.pauseStart) / 1000;
+    this.scene.resume();
+    sound.ctx?.resume?.();
+    this.game.events.emit('paused', false);
+  }
 
   // Para Enemy: cuenta las apariciones de cada tipo en la partida (devuelve el número de este, desde 1)
   countSpawn(key) { this.spawnCounts ??= {}; return (this.spawnCounts[key] = (this.spawnCounts[key] ?? 0) + 1); }
@@ -317,10 +345,13 @@ export default class GameScene extends Phaser.Scene {
     // Saltarín en el aire, o que todavía no saltó: Duki salta a interceptarlo con la patada voladora (nunca pesado ni remate)
     const air = target.state === 'jump' || (target.type.jumps && target.jumpsLeft > 0);
     if (air) strike = { ...STRIKES[ACCIONES.antiAir.key], ...ACCIONES.antiAir.strike };
-    if (!air && willKill && this.chainIdx + 1 >= COMBO.finisherFrom) {
+    // el golpe que mata al último enemigo de la oleada es siempre un remate en cámara lenta (cierra la oleada)
+    const lastOfWave = willKill && !target.type.boss && this.waveSpawned >= WAVE.every
+      && !this.enemies.some((e) => e.alive && e !== target);
+    if (!air && willKill && (this.chainIdx + 1 >= COMBO.finisherFrom || lastOfWave)) {
       // Remate: en cámara lenta solo a veces; si no, el mismo golpe a velocidad normal
       const gap = t - this.lastSlowAt;
-      const slow = gap >= COMBO.slowMaxGap || (gap >= COMBO.slowMinGap && Math.random() < COMBO.slowChance);
+      const slow = lastOfWave || gap >= COMBO.slowMaxGap || (gap >= COMBO.slowMinGap && Math.random() < COMBO.slowChance);
       strike = slow ? { ...pick(true), slow: true } : fast(pick(true));
     } else if (!air && (this.chainIdx + 1) % HEAVY.every === 0) {
       // Golpe pesado de la cadena: uppercut o giratoria sin cámara lenta, aunque no mate
@@ -542,6 +573,8 @@ export default class GameScene extends Phaser.Scene {
     const heavy = strike.type === 'kick' || big;
     this.freezeUntil = this.now() + CAMERA.hitstop * (big ? 2 : heavy ? 1.6 : 1);
     this.camPunch = CAMERA.punchZoom * (strike.slow ? 3 : big ? 2.2 : heavy ? 1.6 : 1);
+    // la imagen se va un poco hacia donde va el golpe y vuelve enseguida
+    this.camKick = target.side * CAMERA.kick * (strike.slow ? 2.4 : big ? 1.8 : heavy ? 1.3 : 1);
     if (big) this.cameras.main.shake(strike.slow ? 220 : 160, strike.heavy ? 0.007 : 0.01);
     else if (heavy) this.cameras.main.shake(90, 0.004);
     // FINISH! solo con la cámara lenta (franjas de cine); el remate a velocidad normal no lo muestra
@@ -1006,7 +1039,7 @@ export default class GameScene extends Phaser.Scene {
     const F = ACCIONES.festejo, t = this.now();
     if (this.mode !== 'playing' || this.grab || !this.anims.exists('festejo')) return 0;
     const delay = Math.max(F.delay, this.finisherActive ? this.slowUntil - t + 0.2 : 0);
-    const dur = this.anims.get('festejo').frames.length / ANIM_FPS;
+    const dur = this.anims.get('festejo').frames.length / ANIM_FPS / (F.speed ?? 1);
     if (!force && this.festejoBlocked(delay + dur + F.hold)) return 0;
     // la cámara del festejo queda reservada desde ya: si venía de un remate en cámara lenta, pasa directo al
     // encuadre del festejo (antes volvía a la normal en el medio y hacía un ida y vuelta)
@@ -1294,6 +1327,16 @@ export default class GameScene extends Phaser.Scene {
 
   boss() { return this.enemies.find((e) => e.alive && e.type.boss); }
 
+  // Enemigo extra del jefe (BOSS.minions, según qué jefe es): primero los básicos y, pasada la mitad, los mejorados.
+  // Solo tipos ya presentados (los especiales tienen su presentación)
+  bossMinionType(ratio) {
+    const L = BOSS.minions[Math.min(this.bossCount, BOSS.minions.length - 1)];
+    const q = 1 - ratio / BOSS.minionsBelow;   // 0 cuando empiezan los extras, 1 cuando el jefe está por caer
+    const ok = (k) => ENEMY_TYPES[k] && (!ENEMY_TYPES[k].intro || this.introduced.has(k));
+    const pool = (q < 0.5 ? L.start : L.end).filter(ok);
+    return pool.length ? Phaser.Utils.Array.GetRandom(pool) : 'normal';
+  }
+
   // pair: si es agarrador, si entra en pinza (sin decir: a veces, GRAB.pairChance)
   spawn(side, key = this.pickType(), pair) {
     const count = this.enemies.filter((e) => e.alive && e.side === side).length;
@@ -1357,7 +1400,7 @@ export default class GameScene extends Phaser.Scene {
       if (!this.bossMinions) { this.bossMinions = true; this.spawnTimer = 0.6; }
       this.spawnTimer -= dt;
       if (this.spawnTimer > 0) return;
-      this.spawn(rnd());
+      this.spawn(rnd(), this.bossMinionType(ratio));
       this.spawnTimer = this.spawnInterval() * BOSS.spawnSlow * (0.4 + ratio);
       return;
     }
@@ -1525,7 +1568,8 @@ export default class GameScene extends Phaser.Scene {
     const fl = CAMERA.float, ft = this.time.now / 1000 * fl.speed;
     const wave = (a, b, c) => (Math.sin(ft * a + c) + 0.6 * Math.sin(ft * b + c * 2.3)) / 1.6;
     cam.rotation = this.camTilt + Phaser.Math.DegToRad(fl.tilt * wave(0.31, 0.73, 2.1));
-    cam.scrollX = this.camX + fl.x * wave(0.43, 1.07, 0);
+    this.camKick = (this.camKick || 0) * Math.pow(CAMERA.kickDecay, dt * 60);
+    cam.scrollX = this.camX + fl.x * wave(0.43, 1.07, 0) - this.camKick;
     // Mantiene fija la altura del pecho al hacer zoom, así los pies no se van de cuadro. En cámara lenta
     // (más zoom y franjas de cine) centra a Duki en la pantalla para que entre entero entre las franjas.
     // En el festejo también, con Duki entero.

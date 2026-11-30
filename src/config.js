@@ -177,7 +177,7 @@ export const ACCIONES = {
   escape: 'rodillazo',    // al zafar del agarre
   // festeja (jefe derrotado, oleada nueva) si no hay enemigos más cerca que clearDist: empieza 'delay' s después del
   // golpe (o cuando termina la cámara lenta), se ve completo y se queda 'hold' s en la pose final; después el cartel
-  festejo: { clearDist: 700, delay: 0.45, hold: 0.8 },
+  festejo: { clearDist: 700, delay: 0.45, hold: 0.8, speed: 1.25 },   // speed: la animación, un poco acelerada
   // golpe recibido: animación según dónde le pegan (la botella, a la cara; el agarrador al no zafar, al cuerpo;
   // un enemigo, al azar). Un toque la corta.
   hurt: { cara: 'golpe_cara', cuerpo: 'golpe_cuerpo' },
@@ -388,11 +388,22 @@ export const BOSS = {
   hpPerBoss: 10,
   // Entra solo (con la pantalla vacía) y pelea mano a mano hasta perder parte de la vida; recién ahí
   // se suman enemigos de a uno, cada vez más seguido a medida que pierde vida
-  minionsBelow: 0.67,
-  spawnSlow: 2,          // el intervalo de aparición se multiplica por esto
+  minionsBelow: 0.85,    // (antes 0,67: llegaban tarde)
+  spawnSlow: 1.6,        // el intervalo de aparición se multiplica por esto (antes 2)
   maxPerSide: 2,
   kbMul: 0.4,            // empujón reducido
   armorHits: 3,          // mientras pega, recién lo interrumpe este número de golpes comunes (los pesados, siempre)
+  // si lo alejás a golpes (a más de tauntDist), se queda un rato allá "riéndose" (tauntTime s) antes de volver
+  tauntDist: 400,
+  tauntTime: [1.2, 2.2],
+  tauntCooldown: 4,
+  // enemigos extra mientras pelea, según qué jefe es (el 1º, el 2º, del 3º en adelante): primero los de 'start' y,
+  // cuando al jefe le queda la mitad de su vida desde que empezaron, los de 'end' (más difíciles)
+  minions: [
+    { start: ['normal'], end: ['normal', 'runner', 'feint'] },
+    { start: ['normal', 'runner'], end: ['runner', 'feint', 'guard', 'thrower'] },
+    { start: ['runner', 'feint', 'guard'], end: ['guard', 'thrower', 'jumper', 'tough', 'brute'] },
+  ],
 };
 
 // Oleadas: cada una trae 'every' enemigos (el jefe no cuenta); al morir el último termina con el festejo, el cartel y
@@ -527,7 +538,9 @@ export const ENEMY_SPRITES = {
     // pasos medidos a mano siguiendo el pie a resolución completa (la calibración automática, a media resolución,
     // daba saltos): 0-2 pivotea en la punta (no avanza), 3-10 va con los dos pies en el aire / arrastrando (ningún
     // pie apoyado: avanza parejo; con 0 frenaba en seco y caminaba a los tirones), 11-31 el pie apoyado se corre ~5 px
-    walkSteps: [0, 0, 0, 3, 4, 5, 5, 5, 5, 5, 3, 2, 5, 5, 4, 5, 5, 5, 4, 6, 5, 6, 6, 6, 6, 6, 5, 6, 6, 4, 4, 4],
+    // walkSteps[i] = lo que se corre el pie apoyado del cuadro i al i+1 (node tools/pasos.mjs): [22] es 12 porque ahí
+    // falta un cuadro del video (se sacó por repetido) y [31], [0], [1] son el pie de atrás todavía apoyado (patinaban)
+    walkSteps: [2, 2, 0, 3, 4, 5, 5, 5, 5, 5, 3, 2, 5, 5, 4, 5, 5, 5, 4, 6, 5, 6, 12, 6, 6, 6, 5, 6, 6, 4, 4, 6],
     runSpeed: 1000,
     offsets: { walk: -12, run: -22, fly: -8 },
     // recibir golpe: en los dos primeros cuadros la cabeza ya está muy atrás y en el tercero vuelve adelante (el
@@ -647,4 +660,7 @@ export const CAMERA = {
   powerHold: 0.6,
   powerBackTime: 0.9,         // qué tan rápido entra (más bajo = más rápido)
   hitstop: 0.055,     // congelado de enemigos al conectar
+  // empujoncito de la cámara en la dirección del golpe (px; más en patadas, pesados y remates) y cuánto queda por cuadro
+  kick: 9,
+  kickDecay: 0.8,
 };

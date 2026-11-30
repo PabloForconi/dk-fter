@@ -392,7 +392,24 @@ export default class Enemy {
         break;
       case 'hurt':
         this.timer += dt;
-        if (this.timer >= ENEMY.hurtTime) this.toApproach();
+        if (this.timer >= ENEMY.hurtTime) {
+          // el jefe, si lo alejaste a golpes, se queda allá burlándose un rato antes de volver
+          if (this.type.boss && this.dist() > BOSS.tauntDist && this.t >= (this.tauntReadyAt ?? 0)) {
+            this.state = 'taunt'; this.timer = 0;
+            this.tauntTime = Phaser.Math.FloatBetween(BOSS.tauntTime[0], BOSS.tauntTime[1]);
+          } else this.toApproach();
+        }
+        break;
+      case 'taunt':
+        // "se ríe": se sacude de hombros, echado para atrás
+        this.timer += dt;
+        this.body.y = -Math.abs(Math.sin(this.timer * 17)) * 12;
+        this.setLean(-8 + Math.sin(this.timer * 9) * 4);
+        if (this.timer >= this.tauntTime) {
+          this.resetPose();
+          this.tauntReadyAt = this.t + BOSS.tauntCooldown;
+          this.toApproach();
+        }
         break;
     }
   }
