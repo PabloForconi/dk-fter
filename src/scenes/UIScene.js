@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
-import { W, H, POPUP } from '../config.js';
+import { W, H, POPUP, TITLE_COLOR } from '../config.js';
 import { sound } from '../systems/Audio.js';
 import { textStyle } from '../systems/Text.js';
 
+const TITLE = '#' + TITLE_COLOR.toString(16).padStart(6, '0');
 // En pantallas anchas (celulares) se deja más margen a los costados por el notch
 const SIDE = W > 1920 ? 120 : 40;
 const BAR_W = 520;
@@ -17,6 +18,22 @@ export default class UIScene extends Phaser.Scene {
     const txt = (x, y, s, size, color = '#ffffff', { strokeThickness = 8, ...extra } = {}) =>
       this.add.text(x, y, s, textStyle(size, color, strokeThickness, extra));
     this.txt = txt;
+    // Carteles grandes: en el juego, detrás de los personajes (GameScene.textBack, en px de pantalla)
+    const gs = this.gameScene;
+    const back = (x, y, s, size, color, { strokeThickness = 8, ...extra } = {}) => {
+      const t = gs.add.text(x, y, s, textStyle(size, color, strokeThickness, extra));
+      gs.textBack.add(t);
+      return t;
+    };
+    // Game over: el oscurecido, el título y la raya van detrás de los personajes (Duki queda adelante, sin oscurecer,
+    // con su cara de dolor); el puntaje y "tocá para reintentar" siguen adelante, en el overlay
+    const overDim = gs.add.rectangle(W / 2, H / 2, W * 1.3, H * 1.3, 0x000000, 0.6);
+    gs.textBack.add(overDim);
+    const overTitle = back(W / 2, 290, 'GAME OVER', 170, TITLE, { strokeThickness: 14 }).setOrigin(0.5);
+    const overDivider = gs.add.rectangle(W / 2, 440, 640, 4, TITLE_COLOR, 0.6);
+    gs.textBack.add(overDivider);
+    this.overBack = [overDim, overTitle, overDivider];
+    for (const o of this.overBack) o.setVisible(false);
 
     this.hearts = this.add.graphics();
     this.scoreText = txt(W - SIDE, 30, '0', 52).setOrigin(1, 0);
@@ -25,7 +42,7 @@ export default class UIScene extends Phaser.Scene {
     // Barra de poder arriba al centro
     this.powerBg = this.add.rectangle(W / 2, 46, BAR_W + 10, 30, 0x0b0d14, 0.85).setStrokeStyle(3, 0x48506e);
     this.powerFill = this.add.rectangle(W / 2 - BAR_W / 2, 46, BAR_W, 20, 0xffd166).setOrigin(0, 0.5).setScale(0, 1);
-    this.powerLabel = txt(W / 2, 46, 'PODER', 20, '#ffffff', { strokeThickness: 5 }).setOrigin(0.5);
+    this.powerLabel = txt(W / 2, 46, 'FLOW', 20, '#ffffff', { strokeThickness: 5 }).setOrigin(0.5);
     this.powerHint = txt(W / 2, 92, '¡MANTENÉ APRETADOS LOS DOS LADOS!', 30, '#ffd166').setOrigin(0.5, 0).setVisible(false);
     this.tweens.add({ targets: this.powerHint, alpha: 0.4, duration: 300, yoyo: true, repeat: -1 });
 
@@ -48,7 +65,7 @@ export default class UIScene extends Phaser.Scene {
     this.bossLabel = txt(W / 2, H - 120, 'JEFE', 26, '#ff3c5a', { strokeThickness: 6 }).setOrigin(0.5).setVisible(false);
     this.bossBg = this.add.rectangle(W / 2, H - 82, 720, 26, 0x0b0d14, 0.85).setStrokeStyle(3, 0xff3c5a).setVisible(false);
     this.bossFill = this.add.rectangle(W / 2 - 355, H - 82, 710, 16, 0xff3c5a).setOrigin(0, 0.5).setVisible(false);
-    this.bigText = txt(W / 2, H / 2 - 120, '', 150, '#ff3c5a', { strokeThickness: 18 }).setOrigin(0.5).setDepth(9).setVisible(false);
+    this.bigText = back(W / 2, H / 2 - 120, '', 150, '#ff3c5a', { strokeThickness: 18 }).setOrigin(0.5).setVisible(false);
 
     // Furia: bordes rojos que laten
     const edge = this.add.graphics().setDepth(3).setVisible(false);
@@ -58,7 +75,7 @@ export default class UIScene extends Phaser.Scene {
     edge.fillGradientStyle(R, R, R, R, 0.45, 0.45, 0, 0).fillRect(0, 0, W, 160);
     edge.fillGradientStyle(R, R, R, R, 0, 0, 0.45, 0.45).fillRect(0, H - 160, W, 160);
     this.rageEdge = edge;
-    this.rageText = txt(W / 2, H / 2 - 120, '¡FURIA!', 170, '#ff3c2a', { strokeThickness: 18 }).setOrigin(0.5).setDepth(9).setVisible(false);
+    this.rageText = back(W / 2, H / 2 - 120, '¡MODO DIABLO!', 150, '#ff3c2a', { strokeThickness: 18 }).setOrigin(0.5).setVisible(false);
 
     this.hurtFlash = this.add.rectangle(W / 2, H / 2, W, H, 0xff1030, 0).setDepth(5);
     this.whiteFlash = this.add.rectangle(W / 2, H / 2, W, H, 0xffffff, 0).setDepth(5);
@@ -67,15 +84,15 @@ export default class UIScene extends Phaser.Scene {
 
     // Pantallas de inicio y game over (todo en un contenedor para poder fundirlo junto)
     this.dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 1);
-    this.title = txt(W / 2, 290, 'DUKO FIGHTER', 170, '#ffd166', { strokeThickness: 14 }).setOrigin(0.5);
-    this.divider = this.add.rectangle(W / 2, 440, 640, 4, 0xffd166, 0.6);
+    this.title = txt(W / 2, 290, 'DUKO FIGHTER', 170, TITLE, { strokeThickness: 14 }).setOrigin(0.5);
+    this.divider = this.add.rectangle(W / 2, 440, 640, 4, TITLE_COLOR, 0.6);
     this.sub = txt(W / 2, 585, '', 28, '#e6e9f5', { align: 'center', lineSpacing: 14, strokeThickness: 6 }).setOrigin(0.5);
     this.cta = txt(W / 2, 790, '', 40, '#ffffff').setOrigin(0.5);
     this.tweens.add({ targets: this.cta, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
-    this.pcHint = txt(W / 2, 870, 'PC: FLECHAS O A / D  ·  ESPACIO = PODER  ·  M = SONIDO', 20, '#7d84a8', { strokeThickness: 0 }).setOrigin(0.5);
+    this.pcHint = txt(W / 2, 870, 'PC: FLECHAS O A / D  ·  ESPACIO = FLOW  ·  M = SONIDO', 20, '#7d84a8', { strokeThickness: 0 }).setOrigin(0.5);
     this.overlay = this.add.container(0, 0, [this.dim, this.title, this.divider, this.sub, this.cta, this.pcHint]).setDepth(8);
 
-    this.fightText = txt(W / 2, H / 2 - 60, 'FIGHT!', 220, '#ffd166', { strokeThickness: 20 }).setOrigin(0.5).setDepth(9).setVisible(false);
+    this.fightText = back(W / 2, H / 2 - 60, 'FIGHT!', 220, TITLE, { strokeThickness: 20 }).setOrigin(0.5).setVisible(false);
 
     // Versión siempre visible, para que todos sepan qué build están probando
     this.versionText = txt(W / 2, H - 16, __APP_VERSION__, 22, '#ffffff', { strokeThickness: 5 }).setOrigin(0.5, 1).setAlpha(0.45).setDepth(10);
@@ -170,13 +187,14 @@ export default class UIScene extends Phaser.Scene {
     if (b.intro) this.showBig('¡JEFE!', '#ff3c5a');
   }
 
-  onWave(n) { this.showBig('OLEADA ' + n, '#ffd166'); }
+  onWave(n) { this.showBig('WAVE ' + n, '#ffd166'); }
 
-  // Carteles de la jugada (¡REMATE!, ¡PODER!...): acá y no en el juego, así el zoom de la cámara lenta no los corta.
-  // Arriba al centro, en blanco, con la misma animación que los puntos (POPUP)
+  // Carteles de la jugada (FINISH!, ¡PODER!...): arriba al centro, en blanco, con la misma animación que los puntos
+  // (POPUP), detrás de los personajes y en px de pantalla (GameScene.textBack), así el zoom de la cámara lenta no los corta
   onAnnounce(text, size) {
-    const y = H * POPUP.announceY;
-    const t = this.add.text(W / 2, y, text, textStyle(size, POPUP.text)).setOrigin(0.5).setDepth(30).setScale(0.6);
+    const y = H * POPUP.announceY, gs = this.gameScene;
+    const t = gs.add.text(W / 2, y, text, textStyle(size, POPUP.text)).setOrigin(0.5).setScale(0.6);
+    gs.textBack.add(t);
     this.tweens.add({ targets: t, scale: 1, duration: 160, ease: 'Back.out' });
     this.tweens.add({ targets: t, y: y - POPUP.rise * 0.6, duration: POPUP.time * 1000, ease: 'Sine.out' });
     this.tweens.add({ targets: t, alpha: 0, delay: (POPUP.time - POPUP.fade) * 1000, duration: POPUP.fade * 1000, onComplete: () => t.destroy() });
@@ -201,6 +219,11 @@ export default class UIScene extends Phaser.Scene {
     const overlay = mode === 'ready' || mode === 'over';
     this.hints.setVisible(!overlay);
 
+    // el game over de atrás (oscurecido y título) se va con un fundido al salir de 'over'
+    if (mode !== 'over' && this.overBack[0].visible) {
+      this.tweens.killTweensOf(this.overBack);
+      this.tweens.add({ targets: this.overBack, alpha: 0, duration: 400, onComplete: () => { for (const o of this.overBack) o.setVisible(false); } });
+    }
     if (mode === 'intro') {
       // Al tocar: el negro y el texto se funden mientras la cámara se aleja
       this.tweens.killTweensOf(this.overlay);
@@ -226,13 +249,17 @@ export default class UIScene extends Phaser.Scene {
         'TOCÁ IZQUIERDA O DERECHA PARA PEGAR\n' +
         'CERCA: PIÑA  ·  LEJOS: PATADA\n' +
         'ENCADENÁ GOLPES PARA REMATAR\n' +
-        'PODER LLENO: MANTENÉ LOS DOS LADOS');
+        'FLOW LLENO: MANTENÉ LOS DOS LADOS');
       this.cta.setText('TOCÁ PARA EMPEZAR');
       this.pcHint.setVisible(true);
     } else if (mode === 'over') {
-      this.dim.setFillStyle(0x000000, 0.6);
-      this.title.setText('GAME OVER');
-      this.divider.setVisible(true);
+      // oscurecido, título y raya detrás de los personajes (overBack); acá solo el puntaje y el reintentar
+      this.dim.setFillStyle(0x000000, 0);
+      this.title.setText('');
+      this.divider.setVisible(false);
+      this.tweens.killTweensOf(this.overBack);
+      for (const o of this.overBack) o.setVisible(true).setAlpha(0);
+      this.tweens.add({ targets: this.overBack, alpha: 1, duration: 300 });
       this.sub.setText(
         'PUNTAJE ' + h.score.toLocaleString('es-AR') + (h.newBest ? '  ·  ¡NUEVO RÉCORD!' : '') +
         '\nENEMIGOS ' + h.kills + '  ·  MEJOR COMBO ' + h.maxCombo);
@@ -242,16 +269,19 @@ export default class UIScene extends Phaser.Scene {
     }
   }
 
-  // Cartel de FIGHT! cuando la cámara termina de alejarse
+  // Cartel de FIGHT! cuando la cámara termina de alejarse: entra por delante de Duki, se acomoda detrás y al irse
+  // vuelve a pasar por delante
   showFight() {
-    const f = this.fightText;
+    const f = this.fightText, gs = this.gameScene;
+    const layer = (front) => { f.parentContainer?.remove(f); (front ? gs.textFront : gs.textBack).add(f); };
     this.tweens.killTweensOf(f);
+    layer(true);
     f.setVisible(true).setAlpha(0).setScale(2.6);
     sound.fight();
-    this.tweens.add({ targets: f, alpha: 1, scale: 1, duration: 260, ease: 'Back.out' });
+    this.tweens.add({ targets: f, alpha: 1, scale: 1, duration: 260, ease: 'Back.out', onComplete: () => layer(false) });
     this.tweens.add({
       targets: f, alpha: 0, scale: 1.35, delay: 750, duration: 300, ease: 'Quad.in',
-      onComplete: () => f.setVisible(false),
+      onStart: () => layer(true), onComplete: () => { f.setVisible(false); layer(false); },
     });
   }
 

@@ -131,6 +131,15 @@ export default class Player {
     });
   }
 
+  // Perdió la última vida: el golpe recibido sigue hasta el cuadro de la cara de dolor (ACCIONES.hurtPain) y se
+  // queda ahí congelado. Si no fue un golpe recibido (le pegó a un fan), se queda en lo que estaba haciendo.
+  pain() {
+    const a = this.sprite.anims, idx = ACCIONES.hurtPain?.[a.currentAnim?.key], frame = a.currentAnim?.frames[idx];
+    if (!frame) return;
+    if (a.currentFrame.index - 1 >= idx) a.pause(frame);
+    else a.stopOnFrame(frame);
+  }
+
   reset() {
     this.moveTween?.stop();
     this.blinkTween?.stop();

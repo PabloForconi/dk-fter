@@ -8,7 +8,6 @@
 //   también en el juego normal, por el lado elegido en el panel.
 import { ENEMY_TYPES, PLAYER } from '../config.js';
 import Enemy from '../entities/Enemy.js';
-import { Bystander } from '../entities/Props.js';
 
 const TIPOS = [
   ['normal', 'Normal'], ['runner', 'Corredor'], ['feint', 'Amagador'], ['guard', 'Guardia'],
@@ -139,7 +138,8 @@ export default function debugPanel(game) {
   };
   $('#dbg-speed').addEventListener('input', (e) => setSpeed(e.target.value));
 
-  const fan = (selfie) => { const gs = scene(); if (gs?.mode === 'playing') gs.props.push(new Bystander(gs, side(), false, selfie)); };
+  // respeta que no haya dos fans iguales a la vez: si el único dibujo ya está en pantalla, no viene nadie
+  const fan = (selfie) => { const gs = scene(); if (gs?.mode === 'playing') gs.addFan(side(), false, selfie); };
   quick.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b) fan(b.dataset.a === 'selfie'); });
   window.addEventListener('keydown', (ev) => {
     if (ev.repeat) return;

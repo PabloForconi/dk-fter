@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import {
   W, H, FLOOR_Y, PLAYER_X, PLAYER, ANIM_FPS, COMBO, STRIKES, CHAINS, FINISHERS, ACCIONES, FX, ENEMY, ENEMY_TYPES, DIFFICULTY, SCORE, CAMERA, POWER, HEAVY, RAGE,
-  SPAM, PERFECT, GRAB, BOTTLE, BYSTANDER, SELFIE, BOSS, WAVE, CHALLENGES, POPUP,
+  SPAM, PERFECT, GRAB, BOTTLE, BYSTANDER, SELFIE, BOSS, WAVE, CHALLENGES, POPUP, FAN_SPRITES,
 } from '../config.js';
 import { sound } from '../systems/Audio.js';
 import { textStyle } from '../systems/Text.js';
@@ -16,9 +16,12 @@ export default class GameScene extends Phaser.Scene {
 
   create() {
     createBackground(this);
+    // el fondo va todo en una capa: el modo diablo le pone un filtro de color (rageTintTo)
+    this.bgLayer = this.add.layer(this.children.list.filter((o) => o.depth < 4.5)).setDepth(0);
     this.player = new Player(this);
     this.enemies = [];
     this.props = [];          // botellas, fans y corazones
+    this.particleTweens = []; // tweens de partículas (van lentas en cámara lenta: particleTween)
     this.waveTint = null;
     this.best = Number(localStorage.getItem(SCORE.bestKey) || 0);
     this.camX = 0;
@@ -59,7 +62,24 @@ export default class GameScene extends Phaser.Scene {
       } else if (e.code === 'KeyM') this.game.events.emit('muted', sound.toggleMute());
     });
 
+    // Carteles grandes (FIGHT!, WAVE, MODO DIABLO, FINISH!...): van en el juego para que queden detrás de los
+    // personajes (textBack) o delante (textFront), en coordenadas de pantalla: cada cuadro las capas deshacen el zoom y
+    // la inclinación de la cámara (fitTextLayers), así no crecen ni se cortan. Los maneja UIScene.
+    this.textBack = this.add.container(0, 0).setScrollFactor(0).setDepth(8.4);
+    this.textFront = this.add.container(0, 0).setScrollFactor(0).setDepth(13);
+
     this.scene.launch('ui');
+  }
+
+  // La cámara dibuja: pantalla = T(centro) · R(rotación) · zoom · T(-centro) · mundo (las capas no se corren con el
+  // scroll). Las capas aplican la inversa: lo que tienen adentro queda en px de pantalla.
+  fitTextLayers() {
+    const cam = this.cameras.main, z = cam.zoom, r = -cam.rotation, c = Math.cos(r), s = Math.sin(r);
+    const ox = cam.width * cam.originX, oy = cam.height * cam.originY;
+    for (const layer of [this.textBack, this.textFront, this.rageBands]) {
+      if (!layer) continue;
+      layer.setPosition(ox - (c * ox - s * oy) / z, oy - (s * ox + c * oy) / z).setRotation(r).setScale(1 / z);
+    }
   }
 
   now() { return this.time.now / 1000; }
@@ -93,6 +113,8 @@ export default class GameScene extends Phaser.Scene {
   }
 
   resetRun() {
+    if (this.tweenBase !== undefined) this.tweens.timeScale = this.tweenBase;   // el frenado del game over
+    this.tweenBase = undefined;
     for (const e of this.enemies) e.destroy();
     this.enemies = [];
     for (const p of this.props) p.remove();
@@ -113,6 +135,7 @@ export default class GameScene extends Phaser.Scene {
     this.selfieReadyAt = 0;
     this.celebrateUntil = 0;
     this.festejoUntil = 0;    // mientras Duki festeja no se puede cortar (ni tocar ni poder) y no le pegan
+    this.festCam = null;     // zoom a Duki mientras festeja
     this.lastKillAt = { [-1]: -99, [1]: -99 };   // última muerte de cada lado (respiro para no pegarle al fan)
     this.curStreak = 0;
     this.introduced = new Set();   // tipos especiales que ya se presentaron en esta partida
@@ -138,6 +161,12 @@ export default class GameScene extends Phaser.Scene {
     this.powerCam = null;
     this.finisherActive = false;
     this.rage = false;
+    if (this.rageBands) {
+      this.tweens.killTweensOf([this.rageTint, this.rageBands, this.rageFx].filter(Boolean));
+      this.rageBands.setAlpha(0);
+      this.rageTint?.setAlpha(0);
+      if (this.rageFx) { this.bgLayer.postFX.remove(this.rageFx); this.rageFx = null; }
+    }
     this.rageUntil = 0;
     this.rageStart = 0;
     this.rageReadyAt = 0;
@@ -158,7 +187,7 @@ export default class GameScene extends Phaser.Scene {
     const t = this.now();
     if (this.mode === 'ready') { this.startIntro(); return; }
     if (this.mode === 'over') {
-      if (t >= this.overAt + 0.8) { this.resetRun(); this.startIntro(); }
+      if (t >= this.overAt + PLAYER.deathSlow + 0.8) { this.resetRun(); this.startIntro(); }
       return;
     }
     if (this.mode !== 'playing' || side === 0) return;
@@ -397,7 +426,7 @@ export default class GameScene extends Phaser.Scene {
     const ring = this.add.circle(this.player.sprite.x, FLOOR_Y - 200, 60).setStrokeStyle(18, 0xffd166, 1).setDepth(12);
     this.tweens.add({ targets: ring, scale: 14, alpha: 0, duration: 600, ease: 'Cubic.out', onComplete: () => ring.destroy() });
     this.cameras.main.shake(450, 0.02);
-    this.announce(victims.length > 1 ? '¡PODER x' + victims.length + '!' : '¡PODER!', 72);
+    this.announce(victims.length > 1 ? 'FLOW x' + victims.length + '!' : 'FLOW!', 72);
     this.game.events.emit('powerBlast');
     this.emitHud();
   }
@@ -578,6 +607,16 @@ export default class GameScene extends Phaser.Scene {
     return { x: sp.x + (lx - sp.originX * rw) * sp.scaleX, y: sp.y + (tip.y - sp.originY * rh) * sp.scaleY };
   }
 
+  // Tween de partículas (burst, shards: chispas, vidrios, esquirlas): en cámara lenta van lentas como el resto del
+  // mundo (COMBO.slowmo; update les ajusta timeScale cada cuadro). Los efectos del golpe (fx: explosión, destello,
+  // anillo) no: esos van a velocidad normal. Sin 'targets' es un contador (addCounter)
+  particleTween(cfg) {
+    const tw = cfg.targets ? this.tweens.add(cfg) : this.tweens.addCounter(cfg);
+    tw.timeScale = this.now() < this.slowUntil ? COMBO.slowmo : 1;
+    this.particleTweens.push(tw);
+    return tw;
+  }
+
   // Vidrios que revientan contra algo: salen rebotados para 'dir' (-1/1) en abanico, arriba y abajo, y caen con gravedad
   // opts.angle: dirección central (si no, horizontal según dir); opts.keys: qué cuadros usar (si no, prefijo_N)
   shards(x, y, dir, prefix, count, { scale = 0.45, tint, speed = [380, 760], spread = 1.35, gravity = 1700, life = 0.75, angle, keys: only } = {}) {
@@ -594,7 +633,7 @@ export default class GameScene extends Phaser.Scene {
       const img = this.add.image(x, y, 'fx', Phaser.Utils.Array.GetRandom(keys)).setDepth(12).setScale(s).setRotation(Math.random() * 6.3);
       if (tint) img.setTint(tint);
       let px = x, py = y, pvx = vx, pvy = vy, last = 0;
-      this.tweens.addCounter({
+      this.particleTween({
         from: 0, to: life, duration: life * 1000,
         onUpdate: (tw) => {
           const t = tw.getValue(), dt = t - last; last = t;
@@ -623,10 +662,10 @@ export default class GameScene extends Phaser.Scene {
         .setRotation(Math.random() * Math.PI * 2);
       if (tint) img.setTint(tint);
       const tx = x + Math.cos(a) * d, ty = y + Math.sin(a) * d * (Math.sin(a) < 0 ? 1 + up : 1);
-      this.tweens.add({ targets: img, x: tx, duration: dur, ease: 'Cubic.out' });
-      this.tweens.add({ targets: img, y: ty, duration: dur * 0.55, ease: 'Cubic.out',
-        onComplete: () => this.tweens.add({ targets: img, y: ty + fall, duration: dur * 0.45, ease: 'Quad.in' }) });
-      this.tweens.add({ targets: img, rotation: img.rotation + Phaser.Math.FloatBetween(-6, 6), alpha: 0, scale: s * 0.6,
+      this.particleTween({ targets: img, x: tx, duration: dur, ease: 'Cubic.out' });
+      this.particleTween({ targets: img, y: ty, duration: dur * 0.55, ease: 'Cubic.out',
+        onComplete: () => this.particleTween({ targets: img, y: ty + fall, duration: dur * 0.45, ease: 'Quad.in' }) });
+      this.particleTween({ targets: img, rotation: img.rotation + Phaser.Math.FloatBetween(-6, 6), alpha: 0, scale: s * 0.6,
         duration: dur, ease: 'Quad.in', onComplete: () => img.destroy() });
     }
   }
@@ -672,8 +711,25 @@ export default class GameScene extends Phaser.Scene {
 
   spawnFan(side, running) {
     if (this.props.some((p) => p.kind === 'bystander' && !p.selfie)) return;
-    this.fanReadyAt = this.now() + BYSTANDER.cooldown;
-    this.props.push(new Bystander(this, side, running));
+    if (this.addFan(side, running)) this.fanReadyAt = this.now() + BYSTANDER.cooldown;
+  }
+
+  // Nunca dos fans iguales a la vez: cada dibujo (FAN_SPRITES) puede estar una sola vez en pantalla, contando al de
+  // la selfie. Devuelve un dibujo libre al azar, o undefined si no queda ninguno (sin arte: null, también de a uno)
+  fanLook() {
+    const used = new Set(this.props.filter((p) => p.kind === 'bystander' && p.alive).map((p) => p.look));
+    const looks = Object.keys(FAN_SPRITES).filter((k) => this.textures.exists(k));
+    const free = (looks.length ? looks : [null]).filter((k) => !used.has(k));
+    return free.length ? Phaser.Utils.Array.GetRandom(free) : undefined;
+  }
+
+  // Trae un fan con un dibujo que no esté en pantalla (null si no hay ninguno libre)
+  addFan(side, running = false, selfie = false) {
+    const look = this.fanLook();
+    if (look === undefined) return null;
+    const b = new Bystander(this, side, running, selfie, look);
+    this.props.push(b);
+    return b;
   }
 
   // --- Cosas nuevas: perfecto, botellas, fans, corazones, agarre, jefe, oleadas, desafíos ---
@@ -701,12 +757,14 @@ export default class GameScene extends Phaser.Scene {
       this.game.events.emit('boss', null);
       sound.boss(true);
       this.announce('¡JEFE DERROTADO!', 70);
-      this.spawnTimer = Math.max(this.spawnTimer, this.celebrate() + WAVE.rest);
+      const fest = this.celebrate();
+      this.spawnTimer = Math.max(this.spawnTimer, fest ? fest + WAVE.afterFest : WAVE.rest);
     }
     if (this.kills % BOSS.every === 0) this.bossPending = true;
     if (this.kills % WAVE.every === 0) {
       this.wave++;
-      // Primero el festejo completo (si se puede) y recién después el cartel y el color de la oleada nueva
+      // Primero el festejo completo (si se puede, con zoom a Duki) y cuando la cámara vuelve, el cartel y el color
+      // de la oleada nueva; enseguida empiezan a entrar los enemigos
       const wave = this.wave;
       const show = () => {
         if (this.wave !== wave || this.mode !== 'playing') return;
@@ -715,15 +773,15 @@ export default class GameScene extends Phaser.Scene {
         this.game.events.emit('wave', wave);
       };
       const fest = this.celebrate();
-      this.spawnTimer = Math.max(this.spawnTimer, fest + WAVE.rest);
+      this.spawnTimer = Math.max(this.spawnTimer, fest ? fest + WAVE.afterFest : WAVE.rest);
       if (fest) this.time.delayedCall(fest * 1000, show); else show();
     }
     // A veces, si falta vida, aparece el fan de la selfie (da vida)
     const t = this.now();
     if (this.lives < PLAYER.lives && t >= this.selfieReadyAt && Math.random() < SELFIE.chance
-      && !this.props.some((p) => p.selfie && p.alive)) {
+      && !this.props.some((p) => p.selfie && p.alive)
+      && this.addFan(Math.random() < 0.5 ? -1 : 1, false, true)) {
       this.selfieReadyAt = t + SELFIE.cooldown;
-      this.props.push(new Bystander(this, Math.random() < 0.5 ? -1 : 1, false, true));
     }
   }
 
@@ -735,6 +793,7 @@ export default class GameScene extends Phaser.Scene {
     if (!tint) return;
     const [color, alpha] = tint;
     this.waveTint = this.add.rectangle(W / 2, H / 2, W * 1.8, H * 1.8, color, alpha).setScrollFactor(0).setDepth(3.9).setAlpha(0);
+    this.bgLayer.add(this.waveTint);   // entre la pared y la calle, dentro de la capa del fondo
     this.tweens.add({ targets: this.waveTint, alpha: 1, duration: 1200 });
   }
 
@@ -786,6 +845,8 @@ export default class GameScene extends Phaser.Scene {
     if (BYSTANDER.texts) this.popup(b.x, FLOOR_Y - 520, '¡ERA UN FAN!', '#ff3c5a', 48);
     // Te cuesta una vida (como un golpe recibido); al de la selfie no, solo te quedás sin la foto
     if (BYSTANDER.lifeLoss && !b.selfie) this.enemyStrikes(null);
+    // si era la última vida, el fan se queda congelado con cara de dolor
+    if (this.mode === 'over') b.pain();
   }
 
   // Fan de la selfie: se acerca cuando no hay ningún enemigo cerca (ni botellas, ni agarre)
@@ -861,7 +922,8 @@ export default class GameScene extends Phaser.Scene {
   // Festejo (jefe derrotado, oleada nueva): si no hay enemigos cerca, cuando termina el golpe (o el remate en
   // cámara lenta) Duki festeja completo y se queda en la pose final un momento. No se puede cortar: mientras dura
   // los toques y el poder no hacen nada, y no le pegan (festejoUntil).
-  // Devuelve cuántos segundos dura todo (0 si no festeja), para que el cartel y los enemigos esperen.
+  // Mientras festeja la cámara se acerca a Duki (festCam) y al terminar vuelve (WAVE.zoomOut).
+  // Devuelve cuántos segundos pasan hasta que la cámara volvió (0 si no festeja), para que el cartel y los enemigos esperen.
   celebrate() {
     const F = ACCIONES.festejo, t = this.now();
     if (this.mode !== 'playing' || this.grab || !this.anims.exists('festejo')) return 0;
@@ -875,9 +937,11 @@ export default class GameScene extends Phaser.Scene {
       this.player.celebrate();
       this.festejoUntil = this.now() + dur + F.hold;
       this.invulnUntil = Math.max(this.invulnUntil, this.festejoUntil + 0.3);
+      this.festCam = { until: this.festejoUntil };
     });
-    this.celebrateUntil = t + delay + dur + F.hold + WAVE.rest;   // ni el jefe ni las presentaciones entran antes del respiro
-    return delay + dur + F.hold;
+    const total = delay + dur + F.hold + WAVE.zoomOut;
+    this.celebrateUntil = t + total + WAVE.afterFest;   // ni el jefe ni las presentaciones entran antes
+    return total;
   }
 
   endGrab() {
@@ -954,7 +1018,20 @@ export default class GameScene extends Phaser.Scene {
       localStorage.setItem(SCORE.bestKey, String(this.best));
     }
     sound.gameOver();
-    this.setMode('over');
+    this.player.pain();   // se queda congelado con cara de dolor (si fue un golpe recibido)
+    // Todo se va frenando hasta quedar quieto (deathK) y recién ahí sale el cartel de GAME OVER
+    this.mode = 'over';
+    this.deathAnimBase = this.player.sprite.anims.timeScale;
+    this.tweenBase = this.tweens.timeScale;
+    this.time.delayedCall(PLAYER.deathSlow * 1000, () => {
+      if (this.mode === 'over') this.game.events.emit('mode', 'over', this.hud());
+    });
+  }
+
+  // Velocidad del mundo al morir: 1 en el golpe, baja suave (coseno) hasta 0 en PLAYER.deathSlow s
+  deathK(t) {
+    const p = (t - this.overAt) / PLAYER.deathSlow;
+    return p >= 1 ? 0 : 0.5 * (1 + Math.cos(Math.PI * Math.max(0, p)));
   }
 
   // --- Furia ---
@@ -962,13 +1039,18 @@ export default class GameScene extends Phaser.Scene {
   // Se activa sola cuando te acosan: muchos enemigos en pantalla o varios cerca de los dos lados
   updateRage(t) {
     if (this.rage) {
-      if (t >= this.rageUntil) this.endRage(t);
+      // sin nadie cerca a quien pegarle, se termina
+      if (this.enemies.some((e) => e.alive && e.dist() < RAGE.emptyDist)) this.rageEmptySince = null;
+      else this.rageEmptySince ??= t;
+      if (t >= this.rageUntil || t - (this.rageEmptySince ?? t) >= RAGE.emptyTime) this.endRage(t);
       else if (t >= this.nextGhostAt) { this.player.ghost(); this.nextGhostAt = t + RAGE.ghostEvery; }
       return;
     }
     if (this.mode !== 'playing' || this.finisherActive || t < this.rageReadyAt) return;
     const alive = this.enemies.filter((e) => e.alive);
-    const close = (side) => alive.filter((e) => e.side === side && e.dist() < RAGE.closeDist).length;
+    // cerca: entre los primeros closeRows de su fila (desde donde frena cada uno, según su contactDist)
+    const near = (e) => e.dist() < (e.spr?.contactDist ?? e.type.contactDist ?? ENEMY.contactDist) + (RAGE.closeRows - 0.5) * ENEMY.spacing;
+    const close = (side) => alive.filter((e) => e.side === side && near(e)).length;
     const l = close(-1), r = close(1);
     if (l >= 1 && r >= 1 && l + r >= RAGE.closeTotal) {
       this.surroundedSince ??= t;
@@ -978,10 +1060,12 @@ export default class GameScene extends Phaser.Scene {
 
   startRage(t) {
     this.rage = true;
+    this.rageTintTo(1, RAGE.tintIn);
     this.bump('rages');
     this.surroundedSince = null;
     this.rageStart = t;
     this.rageUntil = t + RAGE.duration;
+    this.rageEmptySince = null;
     this.nextGhostAt = t;
     sound.rage(true);
     this.game.events.emit('rage', true);
@@ -989,9 +1073,58 @@ export default class GameScene extends Phaser.Scene {
 
   endRage(t) {
     this.rage = false;
+    this.rageTintTo(0, RAGE.tintOut);
     this.rageReadyAt = t + RAGE.cooldown;
     sound.rage(false);
     this.game.events.emit('rage', false);
+  }
+
+  // Modo diablo: el fondo pasa a rojo monocromo (como el modo de fusión "color"), detrás de todos los personajes y de
+  // los carteles. En WebGL, un filtro de color (ColorMatrix) sobre la capa del fondo, que se mezcla de a poco (alpha)
+  // y se saca al terminar (el filtro cuesta una pasada más por cuadro); en Canvas, un sólido con modo de fusión color.
+  // Más dos franjas oscuras arriba y abajo (RAGE.bands), en px de pantalla (como los carteles), para que el rojo más
+  // fuerte quede en el medio. 'alpha' es 1 (entra) o 0 (se va)
+  rageTintTo(alpha, seconds) {
+    if (this.renderer.type === Phaser.WEBGL) {
+      if (!this.rageFx && alpha > 0) {
+        const R = RAGE.red, G = RAGE.gb, o = RAGE.gbOffset * 255, l = [0.3, 0.59, 0.11];
+        this.rageFx = this.bgLayer.postFX.addColorMatrix();
+        this.rageFx.set([...l.map((k) => k * R), 0, 0, ...l.map((k) => k * G), 0, o, ...l.map((k) => k * G), 0, o, 0, 0, 0, 1, 0]);
+        this.rageFx.alpha = 0;
+      }
+      if (this.rageFx) {
+        const fx = this.rageFx;
+        this.tweens.killTweensOf(fx);
+        this.tweens.add({
+          targets: fx, alpha, duration: seconds * 1000,
+          onComplete: () => { if (alpha === 0 && this.rageFx === fx) { this.bgLayer.postFX.remove(fx); this.rageFx = null; } },
+        });
+      }
+    } else {
+      this.rageTint ??= this.add.rectangle(W / 2, H / 2, W * 3, H * 3, RAGE.tint)
+        .setScrollFactor(0).setDepth(4.5).setBlendMode(Phaser.BlendModes.COLOR).setAlpha(0);
+      this.tweens.killTweensOf(this.rageTint);
+      this.tweens.add({ targets: this.rageTint, alpha, duration: seconds * 1000 });
+    }
+    if (!this.rageBands) {
+      // degradé vertical: negro en el borde, transparente hacia el centro (textura de canvas: anda en WebGL y Canvas)
+      const tex = this.textures.createCanvas('franja_diablo', 4, 256), ctx = tex.getContext();
+      const g = ctx.createLinearGradient(0, 0, 0, 256);
+      g.addColorStop(0, 'rgba(0,0,0,1)');
+      g.addColorStop(0.5, 'rgba(0,0,0,0.7)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 4, 256);
+      tex.refresh();
+      const bh = H * RAGE.bands.height, over = 200;   // se pasan del borde por la inclinación y el temblor
+      const top = this.add.image(-over, -over, 'franja_diablo').setOrigin(0).setDisplaySize(W + over * 2, bh + over);
+      const bottom = this.add.image(-over, H + over, 'franja_diablo').setOrigin(0).setFlipY(true)
+        .setDisplaySize(W + over * 2, bh + over).setOrigin(0, 1);
+      this.rageBands = this.add.container(0, 0, [top, bottom]).setScrollFactor(0).setDepth(4.6).setAlpha(0);
+      this.fitTextLayers();
+    }
+    this.tweens.killTweensOf(this.rageBands);
+    this.tweens.add({ targets: this.rageBands, alpha: alpha > 0 ? RAGE.bands.alpha : 0, duration: seconds * 1000 });
   }
 
   isHeld(side) {
@@ -1135,18 +1268,34 @@ export default class GameScene extends Phaser.Scene {
 
     // Durante un remate el resto del mundo va en cámara lenta (y en furia, un poco más lento)
     const slow = t < this.slowUntil;
-    const worldDt = (slow ? dt * COMBO.slowmo : dt) * (this.rage ? RAGE.worldMul : 1);
+    const dying = this.mode === 'over' ? this.deathK(t) : 1;
+    const worldDt = (slow ? dt * COMBO.slowmo : dt) * (this.rage ? RAGE.worldMul : 1) * dying;
+    // las partículas siguen a la cámara lenta (las que ya terminaron se sacan de la lista)
+    this.particleTweens = this.particleTweens.filter((tw) => !tw.isDestroyed() && !tw.isPendingRemove());
+    for (const tw of this.particleTweens) tw.timeScale = slow ? COMBO.slowmo : 1;
+    if (this.mode === 'over') {
+      this.player.sprite.anims.timeScale = this.deathAnimBase * dying;
+      this.tweens.timeScale = this.tweenBase * dying;
+    }
 
     if (this.mode === 'playing') this.updateSpawner(worldDt);
 
     // Fila por lado: el más cercano pega, los demás esperan detrás
-    const frozen = t < this.freezeUntil || this.mode === 'over';
+    const frozen = t < this.freezeUntil || dying === 0;
     for (const side of [-1, 1]) {
       const row = this.enemies.filter((e) => e.alive && e.side === side).sort((a, b) => a.dist() - b.dist());
       // Mientras te agarran, los demás no pegan
-      row.forEach((e, i) => e.update(worldDt, ENEMY.contactDist + i * ENEMY.spacing, i === 0 && !this.grab, frozen));
+      row.forEach((e, i) => e.update(worldDt, ENEMY.contactDist + i * ENEMY.spacing, i === 0 && !this.grab && this.mode !== 'over', frozen));
     }
-    if (!frozen) for (const p of this.props) p.update(worldDt);
+    for (const p of this.props) if (!frozen || p.painHold) p.update(worldDt);
+    // Las barritas de vida de los enemigos se esconden (fundido, como la interfaz) en cámara lenta (remate o poder)
+    // y cuando todo se frena al perder
+    const pipsOut = slow || !!this.powerCam || this.mode === 'over';
+    const pipsStep = dt / (pipsOut ? POPUP.hudOut : POPUP.hudIn);
+    for (const e of this.enemies) {
+      const pa = e.pips.alpha;
+      e.pips.setAlpha(pipsOut ? Math.max(0, pa - pipsStep) : Math.min(1, pa + pipsStep));
+    }
     this.props = this.props.filter((p) => p.alive);
 
     this.player.update(dt);
@@ -1160,7 +1309,9 @@ export default class GameScene extends Phaser.Scene {
     if (t - this.lastInputAt > CAMERA.idleReturn) this.camSide = 0;
     const lerp = 1 - Math.pow(1 - CAMERA.shiftLerp, dt * 60);
     const slowCam = slow || this.finisherActive;
-    const shiftTarget = slowCam ? this.slowSide * CAMERA.slowShift : this.camSide * CAMERA.shift;
+    // festejo: se acerca a Duki mientras festeja (festOn) y vuelve en WAVE.zoomOut (festBack)
+    const fc = this.festCam, festOn = !!fc && t < fc.until && !slowCam, festBack = !!fc && t < fc.until + WAVE.zoomOut;
+    const shiftTarget = slowCam ? this.slowSide * CAMERA.slowShift : festOn ? 0 : this.camSide * CAMERA.shift;
     this.camX += (shiftTarget - this.camX) * (slowCam ? 1 - Math.pow(1 - 0.15, dt * 60) : lerp);
 
     this.camPunch = Math.max(0, this.camPunch - CAMERA.punchDecay * dt);
@@ -1169,6 +1320,7 @@ export default class GameScene extends Phaser.Scene {
     const target = CAMERA.baseZoom + comboZoom
       + (this.mode === 'over' ? CAMERA.gameOverZoom : 0)
       + (slowCam ? this.slowZoom : 0)
+      + (festOn ? CAMERA.festejoZoom : 0)
       + (this.rage ? RAGE.zoom : 0);
     if (this.powerCam) {
       this.baseZoom = this.powerZoom(t);
@@ -1179,7 +1331,7 @@ export default class GameScene extends Phaser.Scene {
       const p = Phaser.Math.Clamp((t - this.introStart) / CAMERA.introTime, 0, 1);
       this.baseZoom = Phaser.Math.Linear(CAMERA.introZoom, CAMERA.baseZoom, Phaser.Math.Easing.Cubic.InOut(p));
     } else {
-      const k = slowCam ? CAMERA.slowLerp : 0.97;   // al rematar el zoom entra más rápido
+      const k = slowCam ? CAMERA.slowLerp : festBack ? CAMERA.festejoLerp : 0.97;   // al rematar el zoom entra más rápido
       this.baseZoom += (target - this.baseZoom) * (1 - Math.pow(k, dt * 60));
     }
     const zoom = this.baseZoom + this.camPunch + this.camHurt;
@@ -1195,10 +1347,15 @@ export default class GameScene extends Phaser.Scene {
     cam.scrollX = this.camX + fl.x * wave(0.43, 1.07, 0);
     // Mantiene fija la altura del pecho al hacer zoom, así los pies no se van de cuadro. En cámara lenta
     // (más zoom y franjas de cine) centra a Duki en la pantalla para que entre entero entre las franjas.
-    this.slowBlend = (this.slowBlend || 0) + ((slowCam ? 1 : 0) - (this.slowBlend || 0)) * (1 - Math.pow(0.85, dt * 60));
+    // En el festejo también, con Duki entero.
+    if (slowCam) this.camFocus = this.slowFocus ?? CAMERA.slowFocusY;
+    else if (festOn) this.camFocus = CAMERA.festejoFocusY;
+    const blendK = !slowCam && festBack ? CAMERA.festejoLerp : 0.85;
+    this.slowBlend = (this.slowBlend || 0) + ((slowCam || festOn ? 1 : 0) - (this.slowBlend || 0)) * (1 - Math.pow(blendK, dt * 60));
     const normalY = (CAMERA.focusY - H / 2) * (1 - 1 / zoom);
-    cam.scrollY = Phaser.Math.Linear(normalY, (this.slowFocus ?? CAMERA.slowFocusY) - H / 2, this.slowBlend)
+    cam.scrollY = Phaser.Math.Linear(normalY, (this.camFocus ?? CAMERA.slowFocusY) - H / 2, this.slowBlend)
       + fl.y * wave(0.37, 0.91, 1.4);
+    this.fitTextLayers();
   }
 
   // --- Efectos ---

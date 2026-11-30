@@ -44,7 +44,9 @@ export const BACKGROUND = {
 // Textos: Bangers (va incluida en el juego, BootScene la carga antes de crear cualquier texto)
 export const FONT = 'Bangers, "Arial Black", Impact, sans-serif';
 export const TEXT_STROKE = false;    // borde oscuro alrededor de las letras
-export const TEXT_SCALE = 1.3;       // agranda todos los textos (Bangers es angosta: al mismo tamaño se ve más chica)
+export const TEXT_SCALE = 1.3;
+// color del título, FIGHT! y GAME OVER (y de la raya debajo del título)
+export const TITLE_COLOR = 0xff2a2a;       // agranda todos los textos (Bangers es angosta: al mismo tamaño se ve más chica)
 
 // Pivote en los pies (viene en meta.pivot del atlas; esto es por si falta)
 export const PIVOT_FALLBACK = { x: 0.3082, y: 0.9836 };
@@ -57,6 +59,9 @@ export const PLAYER = {
   scale: 1,
   lives: 3,
   invulnAfterHit: 0.8,   // segundos de invulnerabilidad después de recibir un golpe
+  // al perder la última vida todo se va frenando (de velocidad normal a quieto, curva suave) en estos segundos;
+  // recién ahí sale el cartel de GAME OVER
+  deathSlow: 1.6,
   blink: false,          // parpadeo con transparencia durante la invulnerabilidad (apagado a pedido del usuario)
   blinkPeriod: 0.09,     // duración de cada parpadeo (prendido + apagado)
   // attackRange (alcance máximo, px desde el centro) se calcula al cargar: patada más larga + paso + medio enemigo.
@@ -156,6 +161,8 @@ export const ACCIONES = {
   // un enemigo, al azar). Un toque la corta.
   hurt: { cara: 'golpe_cara', cuerpo: 'golpe_cuerpo' },
   hurtSpeed: 1.2,
+  // al perder la última vida Duki se queda congelado en este cuadro del golpe recibido (cara de dolor)
+  hurtPain: { golpe_cara: 5, golpe_cuerpo: 6 },
   // remate de piña: uppercut a los más altos que Duki (escala >= tallScale: agarrador, duro, bruto, jefe), puño giratorio al resto
   punchByHeight: { tallScale: 1.1, tall: 'upper1', normal: 'backfist' },
 };
@@ -171,14 +178,20 @@ export const POWER = {
 
 // Furia: cuando te acosan muchos enemigos, Duki se acelera unos segundos y deja una estela de fantasmas.
 export const RAGE = {
-  // Se activa cuando te rodean de cerca: closeTotal enemigos pegados (de los dos lados, al menos uno
-  // de cada uno) durante surroundTime segundos seguidos. Enemigos entrando a pantalla no cuentan.
-  closeDist: 340,        // "pegado": a menos de esta distancia del centro (fila: 190, 290, ...)
-  closeTotal: 4,
+  // Se activa cuando te rodean: closeTotal enemigos en fila cerca (de los dos lados, al menos uno de cada uno)
+  // durante surroundTime segundos seguidos. "Cerca" se mide desde donde frena cada uno (su contactDist: el zombie
+  // alto 270, el urbano 215, los demás 190): cuenta si está a menos de eso + closeExtra, o sea los primeros
+  // closeRows de cada fila (separados ENEMY.spacing). Antes era una distancia fija (340) y con los zombies con
+  // dibujo, que frenan más lejos, contaba solo el primero de cada lado y casi nunca se activaba.
+  closeRows: 4,
+  closeTotal: 7,
   surroundTime: 0.4,
   duration: 4,           // segundos
   extendPerKill: 0.25,   // cada muerte durante la furia la estira
   maxDuration: 6,
+  // sin enemigos a menos de emptyDist durante emptyTime s, se termina (no queda furioso sin nadie a quien pegarle)
+  emptyDist: 900,
+  emptyTime: 0.5,
   cooldown: 12,          // segundos desde que termina hasta que se puede volver a activar
   speed: 1.5,            // los golpes de Duki llegan antes y recupera más rápido
   worldMul: 0.75,        // el resto del mundo un poco más lento: el contraste da la sensación de velocidad
@@ -187,6 +200,19 @@ export const RAGE = {
   ghostLife: 0.24,       // lo que tarda en desvanecerse
   ghostAlpha: 0.55,
   ghostTint: 0xff4a3a,
+  // el fondo se pone rojo monocromo, como el modo de fusión "color" (conserva las luces y sombras del dibujo; el usuario
+  // lo eligió entre multiply, screen, color y overlay). Solo el fondo: Duki, los enemigos y su estela no se tiñen.
+  // En WebGL es un filtro de color sobre la capa del fondo: rojo = red * brillo, verde y azul = gb * brillo + gbOffset
+  // (lo claro tira a rosado/blanco, lo oscuro queda rojo oscuro). En Canvas, un sólido 'tint' con modo de fusión color.
+  red: 2.7,
+  gb: 1.1,
+  gbOffset: -0.3,
+  tint: 0xff1a1a,
+  tintIn: 0.25,          // segundos que tarda en ponerse rojo
+  tintOut: 0.5,          // ...y en volver
+  // franjas oscuras arriba y abajo (de oscuro en el borde a transparente hacia el centro): el rojo más fuerte queda
+  // en el medio. Alto de cada una (fracción de la pantalla) y opacidad en el borde
+  bands: { height: 0.45, alpha: 0.95 },
 };
 
 export const ENEMY = {
@@ -297,6 +323,7 @@ export const BYSTANDER = {
   runInSpeed: 900,
   spamStopDist: [240, 320],
   speed: 200,
+  leaveSpeed: 330,       // al irse caminando después de sacarte fotos (más rápido que al entrar)
   fleeSpeed: 750,
   spawnOffset: 200,
   stopDist: [280, 400],
@@ -342,6 +369,10 @@ export const BOSS = {
 export const WAVE = {
   every: 25,
   rest: 2.5,             // segundos de respiro sin apariciones al empezar cada oleada (y al derrotar al jefe)
+  // con festejo: zoom a Duki mientras festeja; al terminar la cámara vuelve (zoomOut s), recién ahí sale el cartel
+  // de la oleada y afterFest s después empiezan a entrar los enemigos
+  zoomOut: 0.7,
+  afterFest: 0.4,
   tints: [[0xff7a3a, 0.2], [0xff2f6d, 0.18], [0x3affc8, 0.14], [0x3a6bff, 0.22], [0xffd166, 0.16]],
 };
 
@@ -359,9 +390,9 @@ export const CHALLENGES = {
     { stat: 'perfects',  goal: 5,  text: 'METÉ 5 PERFECTOS' },
     { stat: 'deflects',  goal: 2,  text: 'DEVOLVÉ 2 BOTELLAS' },
     { stat: 'combo',     goal: 40, text: 'COMBO DE 40' },
-    { stat: 'powers',    goal: 2,  text: 'USÁ EL PODER 2 VECES' },
+    { stat: 'powers',    goal: 2,  text: 'USÁ EL FLOW 2 VECES' },
     { stat: 'escapes',   goal: 1,  text: 'ZAFÁ DE UN AGARRE' },
-    { stat: 'rages',     goal: 2,  text: 'ENTRÁ EN FURIA 2 VECES' },
+    { stat: 'rages',     goal: 2,  text: 'ENTRÁ EN MODO DIABLO 2 VECES' },
     { stat: 'bosses',    goal: 1,  text: 'DERROTÁ A UN JEFE' },
     { stat: 'kills',     goal: 80, text: 'DERROTÁ 80 ENEMIGOS' },
   ],
@@ -499,6 +530,7 @@ export const FAN_SPRITES = {
     loops: ['fan1_espera', 'fan1_camina', 'fan1_corre', 'fan1_fotosloop'],
     walkSpeed: 270,
     runSpeed: 650,
+    painFrame: 4,       // si pegarle te saca la última vida, se queda en este cuadro del golpe (cara de dolor)
     // sombra según la animación: [ancho, alto, centro (px desde el pivote, hacia donde mira)]; las demás usan
     // SHADOWS.fan / fanX. Caminando y corriendo abre los pies: más ancha (medida por el usuario) y un poco atrás
     shadows: { walk: [134, 26, -14], run: [134, 26, -8], selfie: [140, 26, -14] },   // en la selfie abre las piernas
@@ -547,6 +579,10 @@ export const CAMERA = {
   comboZoomPer: 0.0025,
   comboZoomMax: 0.08,
   gameOverZoom: 0.1,
+  // Festejo (oleada ganada, jefe derrotado): la cámara se acerca a Duki y lo centra mientras festeja
+  festejoZoom: 0.5,
+  festejoFocusY: 690,
+  festejoLerp: 0.93,     // qué tan rápido entra y sale (más bajo = más rápido)
   // Cámara lenta (remate o poder): zoom extra al azar entre slowZoomMin y slowZoomMax (cada vez distinto:
   // al menos slowZoomMinDiff del anterior), un poco más cerca con más enemigos, e inclinación.
   slowZoomMin: 0.35,      // plano entero

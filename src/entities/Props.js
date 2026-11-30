@@ -26,7 +26,8 @@ class Prop {
 export class Bystander extends Prop {
   // running: entra corriendo (el que aparece cuando hacés spam)
   // selfie: el que da vida (se queda lejos sacando fotos y se acerca cuando no hay enemigos cerca)
-  constructor(scene, side, running = false, selfie = false) {
+  // look: qué dibujo usa (FAN_SPRITES; GameScene.fanLook elige uno que no esté en pantalla). Sin dar, uno al azar
+  constructor(scene, side, running = false, selfie = false, look) {
     super();
     this.kind = 'bystander';
     this.selfie = selfie;
@@ -47,7 +48,7 @@ export class Bystander extends Prop {
     const x = side < 0 ? -BYSTANDER.spawnOffset : W + BYSTANDER.spawnOffset;
     this.root = scene.add.container(x, FLOOR_Y).setDepth(8.5);
     const looks = Object.keys(FAN_SPRITES).filter((k) => scene.textures.exists(k));
-    this.look = looks.length ? Phaser.Utils.Array.GetRandom(looks) : null;
+    this.look = look !== undefined ? look : looks.length ? Phaser.Utils.Array.GetRandom(looks) : null;
     this.spr = this.look ? FAN_SPRITES[this.look] : null;
     const sc = this.spr ? 1 : 0.95;
     this.body = scene.add.container(0, 0).setScale((side < 0 ? 1 : -1) * sc, sc);
@@ -116,6 +117,13 @@ export class Bystander extends Prop {
   update(dt) {
     if (this.gone) return;
     this.t += dt;
+    if (this.state === 'pain') {
+      // fin de la partida: el golpe avanza hasta la cara de dolor y se queda ahí
+      const a = this.sprite.anims;
+      if (a.currentFrame.index - 1 < this.spr.painFrame) a.update(0, dt * 1000);
+      this.fitShadow(dt);
+      return;
+    }
     this.sprite?.anims.update(0, dt * 1000);
     this.fitShadow(dt);
     const d = this.dist();
@@ -162,7 +170,7 @@ export class Bystander extends Prop {
       if (this.timer >= this.hitTime) { this.state = 'flee'; this.flip(); this.anim('run', BYSTANDER.fleeSpeed); }
     } else {
       const flee = this.state === 'flee';
-      this.root.x += this.side * (flee ? BYSTANDER.fleeSpeed : BYSTANDER.speed) * dt;
+      this.root.x += this.side * (flee ? BYSTANDER.fleeSpeed : BYSTANDER.leaveSpeed) * dt;
       this.bob(flee);
       if (d > W / 2 + 450) this.remove();
     }
@@ -173,7 +181,16 @@ export class Bystander extends Prop {
     this.state = 'out';
     this.flashDot.setVisible(false);
     this.flip();
-    this.anim('walk', BYSTANDER.speed);
+    this.anim('walk', BYSTANDER.leaveSpeed);
+  }
+
+  // Pegarle te sacó la última vida: mira a Duki y hace el golpe hasta la cara de dolor (spr.painFrame), donde se
+  // queda congelado mientras el juego está parado (GameScene lo sigue actualizando por painHold)
+  pain() {
+    if (!this.sprite || this.spr.painFrame === undefined) return;
+    if (this.state === 'out' || this.state === 'flee') this.flip();
+    this.state = 'pain'; this.painHold = true; this.body.y = 0; this.body.angle = 0;
+    this.anim('hurt', 0, 1.4);
   }
 
   onHit() {
