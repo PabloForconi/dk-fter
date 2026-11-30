@@ -202,7 +202,7 @@ export default class Enemy {
     const d = this.dist();
     this.moving = false;
     // todavía se ve la animación de recibir golpe: no camina (patinaba); dice que ya llegó para que pueda contraatacar
-    if (this.sprite && this.animName === 'hurt' && this.sprite.anims.isPlaying) return d <= stopDist + 0.5;
+    if (this.sprite && (this.animName === 'hurt' || this.animName === 'hurtLow') && this.sprite.anims.isPlaying) return d <= stopDist + 0.5;
     if (d <= stopDist + 0.5) {
       this.body.y = 0;
       this.arm.rotation = GUARD_ARM + Math.sin(this.t * 4) * 0.08;
@@ -260,7 +260,7 @@ export default class Enemy {
     // La guardia rota vuelve a subir sola
     if (this.type.guard && !this.guardUp) {
       this.guardTimer -= dt;
-      if (this.guardTimer <= 0 && this.state !== 'hurt') { this.guardUp = true; this.blocks = 0; this.guardG.setVisible(true).setAlpha(1); }
+      if (this.guardTimer <= 0 && this.state !== 'hurt') { this.guardUp = true; this.blocks = 0; this.guardG.setVisible(!this.sprite).setAlpha(1); }   // (con arte la silueta queda oculta)
     }
 
     switch (this.state) {
@@ -458,7 +458,7 @@ export default class Enemy {
     if (!this.sprite) return;
     const a = this.sprite.anims, cur = a.currentAnim?.key, A = this.spr.anims;
     const playing = (k) => cur === k && a.isPlaying;
-    if (this.state === 'approach' && !playing(A.hurt)) {
+    if (this.state === 'approach' && !playing(A.hurt) && !playing(A.hurtLow)) {
       if (!this.moving) this.playAnim('idle');
       else if (this.running) this.playAnim('run', this.runSpeed / (this.spr.runSpeed * this.type.scale));
       else this.playAnim('walk', (this.speed * (this.rushing ? ENEMY.rushMul : 1)) / this.walkNatural);
@@ -533,7 +533,8 @@ export default class Enemy {
   }
 
   // Golpe común contra la guardia: no hace daño. Al guardHits-ésimo seguido se rompe (devuelve true).
-  block() {
+  // low: el golpe es la piña baja (con arte, al romperse se dobla: spr.anims.hurtLow; si no, el golpe de siempre)
+  block(low = false) {
     this.locked = false;
     this.calm = true;
     this.blocks++;
@@ -544,11 +545,16 @@ export default class Enemy {
       this.timer = -0.3;          // trastabilla un poco más que un golpe común
       this.setLean(-14);
       this.pushBack(ENEMY.guardKnock, 100);
+      // con arte: si la rompe la piña baja le da abajo (spr.anims.hurtLow: se dobla); si no (no llegaba y la rompió
+      // otro golpe), el golpe de siempre
+      if (this.spr?.anims.block) this.playAnim(low && this.spr.anims.hurtLow ? 'hurtLow' : 'hurt', this.spr.hurtSpeed, true);
       return true;
     }
     this.state = 'block';
     this.timer = 0;
     this.setLean(-4);
+    // con arte: se cubre (y se queda en el último cuadro mientras espera para contraatacar)
+    if (this.spr?.anims.block && this.animName !== 'block') this.playAnim('block', this.spr.blockSpeed ?? 1);
     this.guardG.setAlpha(1 - 0.6 * this.blocks / this.guardHits);   // la guardia se va "rajando"
     this.warn.setVisible(true);
     this.pushBack(ENEMY.guardKnock, 100);

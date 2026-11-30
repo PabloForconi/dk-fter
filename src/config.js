@@ -483,7 +483,8 @@ export const ENEMY_TYPES = {
             firstWalkers: [3, 3], approachBag: ['walk', 'run', 'walkRun'] },
   runner: { hp: [2, 2], speed: 580, attackTime: 0.32, color: 0xf6ae2d, scale: 0.92, score: 150, unlockKills: 5,  weight: 3 },
   feint:  { hp: [2, 3], speed: 340, attackTime: 0.36, color: 0xe86fd0, scale: 0.96, score: 200, unlockKills: 8,  weight: 2, intro: true, feints: [1, 2] },
-  guard:  { hp: [3, 4], speed: 260, attackTime: 0.44, color: 0x3fa34d, scale: 1.05, score: 250, unlockKills: 14, weight: 2, intro: true, guard: true, guardHits: [2, 3] },
+  guard:  { hp: [3, 4], speed: 340, attackTime: 0.44, color: 0x3fa34d, scale: 1.05, score: 250, unlockKills: 14, weight: 2, intro: true, guard: true, guardHits: [2, 3],
+            sprite: ['policia'] },
   thrower: { hp: [2, 2], speed: 300, attackTime: 0.42, color: 0xb5651d, scale: 0.98, score: 200, unlockKills: 20, weight: 1.5, intro: true, bottles: [2, 3] },
   jumper:  { hp: [2, 2], speed: 420, attackTime: 0.36, color: 0x29e7cd, scale: 0.9,  score: 200, unlockKills: 28, weight: 1.5, intro: true, jumps: true },
   // El agarrador entra en pinza con otro agarrador del lado contrario. Mientras camina los golpes comunes no lo
@@ -586,12 +587,53 @@ export const ENEMY_SPRITES = {
     hurtSpeed: 1.3,
     fly: { landFrame: 13, ground: 107 },
   },
+
+  // Zombie policía (material/Zombies/policia, tools/nombres/policia.json): el arte del que se cubre (guard). Escala
+  // 0,70 del video (elegida por el usuario entre 0,66 y 0,80: con el casco, unos 427 px; Duki 404), centrado por los pies
+  // (--pies: el bastón corría el pivote 80 px adelante). Valores de `node tools/calibrar.mjs --acciones
+  // material/_trabajo/policia/acciones --nombre policia`, salvo los pasos. No hay video de espera ni de correr: la
+  // espera son los primeros cuadros del video de cubrirse, de ida y vuelta, y siempre camina (al embestir, la
+  // caminata más rápida). Dos golpes recibidos: hurt, en la cabeza (se agarra la cara y vuelve a la guardia), y
+  // hurtLow, en los genitales (se dobla), cuando la piña baja le rompe la guardia. block: no hay video de cubrirse;
+  // son los primeros cuadros del golpe en la cabeza (levanta los brazos a la cara) y se queda en el último mientras
+  // espera para contraatacar
+  policia: {
+    anims: { idle: 'policia_espera', walk: 'policia_camina', run: 'policia_camina', attack: 'policia_ataque',
+      hurt: 'policia_cabeza', hurtLow: 'policia_golpe', fly: 'policia_vuela', block: 'policia_bloquea' },
+    loops: ['policia_espera', 'policia_camina'],
+    hitFrame: 18,       // el bastonazo llega a 393 px de los pies
+    contactDist: 315,
+    // trota: casi siempre está en el aire, y con un pie apoyado ese pie se corre ~19 px por cuadro (node
+    // tools/pasos.mjs; la calibración automática daba menos y patinaba): avanza parejo
+    walkSteps: Array(54).fill(19),
+    runSpeed: 456,      // (no corre: la caminata a 1x, 19 px por cuadro)
+    offsets: { walk: -12, run: -12, fly: -14 },
+    feet: { idle: 0, walk: -6, run: -6, attack: -10, hurt: 0, hurtLow: -1, fly: 0, block: 0 },
+    shadow: [169, 26],
+    attackFrames: [31, 39],
+    attackEarly: 55,
+    attackLate: 45,
+    blend: {
+      attack: {
+        walk: [-78, -78, 98, 82, 60, -20, 20, 2, -12, -26, -42, -56, -70, -82, -90, 108, 46, 28, 10, 46, -24, -2, -10, -86,
+          -102, -110, -120, -88, -78, 98, 84, 64, -20, 22, 4, -12, -28, -40, -52, -64, -78, -90, 108, 46, 28, 10, -10, -24, 2,
+          -10, -86, -102, -110, -120],
+      },
+      idle: {
+        walk: [-10, -8, 14, 14, 12, 40, 26, 24, 24, 16, 12, -2, -10, -14, -14, 12, 24, 24, 24, 32, 30, 28, 22, 22, 14, -16, -10,
+          -10, -8, 14, 14, 12, 38, 28, 24, 26, 16, 12, -2, -8, -14, -14, 10, 22, 26, 24, 30, 32, 28, 22, 20, 14, -16, -8],
+      },
+    },
+    hurtSpeed: 1.3,
+    blockSpeed: 1.6,    // se cubre rápido (10 cuadros: ~0,26 s)
+    fly: { landFrame: 18, ground: 85 },
+  },
 };
 
 // Fans con arte (material/Fans/fan_01, tools/nombres/fan1.json; escala 0.6 del video: un poco más bajo que Duki).
 // Miran a la derecha como Duki (el contenedor los espeja según el lado). En el video camina y corre en el lugar
 // marcando el paso (el pie apoyado no se corre), así que avanza parejo: walkSpeed/runSpeed son los px/s que
-// corresponden a la animación a 1x (más rápido, la animación se acelera).
+// corresponden a la animación a 1x (más rápido, la animación se acelera), con el dibujo a scale 1.
 export const FAN_SPRITES = {
   fan1: {
     anims: { idle: 'fan1_espera', walk: 'fan1_camina', run: 'fan1_corre', raise: 'fan1_fotos', photos: 'fan1_fotosloop',
@@ -603,6 +645,19 @@ export const FAN_SPRITES = {
     // sombra según la animación: [ancho, alto, centro (px desde el pivote, hacia donde mira)]; las demás usan
     // SHADOWS.fan / fanX. Caminando y corriendo abre los pies: más ancha (medida por el usuario) y un poco atrás
     shadows: { walk: [134, 26, -14], run: [134, 26, -8], selfie: [140, 26, -14] },   // en la selfie abre las piernas
+  },
+  // Fan mujer 2 (material/Fans/fan_mujer_02, tools/nombres/fan2.json; escala 0,64 del video: a 0,57, la altura del
+  // fan 1, la cabeza quedaba chica al lado de la de Duki). No hay video de espera: son los primeros cuadros de la
+  // selfie, de ida y vuelta. (spr.scale agranda o achica el dibujo en el juego, pero se ve mejor recortado al tamaño)
+  fan2: {
+    anims: { idle: 'fan2_espera', walk: 'fan2_camina', run: 'fan2_corre', raise: 'fan2_fotos', photos: 'fan2_fotosloop',
+      hurt: 'fan2_golpe', selfie: 'fan2_selfie' },
+    loops: ['fan2_espera', 'fan2_camina', 'fan2_corre', 'fan2_fotosloop'],
+    walkMul: 1.5,       // camina más rápido que el fan 1 (al entrar y al irse): a la velocidad común iba en cámara lenta
+    walkSpeed: 309,     // (node tools/calibrar.mjs: 567 px por vuelta de 44 cuadros)
+    runSpeed: 900,
+    painFrame: 2,
+    shadows: { walk: [146, 26, -6], run: [146, 26, 0], selfie: [168, 26, -10] },
   },
 };
 

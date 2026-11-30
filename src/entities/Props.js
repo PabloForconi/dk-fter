@@ -50,7 +50,11 @@ export class Bystander extends Prop {
     const looks = Object.keys(FAN_SPRITES).filter((k) => scene.textures.exists(k));
     this.look = look !== undefined ? look : looks.length ? Phaser.Utils.Array.GetRandom(looks) : null;
     this.spr = this.look ? FAN_SPRITES[this.look] : null;
-    const sc = this.spr ? 1 : 0.95;
+    // cada dibujo puede traer su tamaño (spr.scale) y caminar más rápido (spr.walkMul: al entrar y al irse)
+    const sc = this.spr ? this.spr.scale ?? 1 : 0.95;
+    this.sc = sc;
+    this.walkMul = this.spr?.walkMul ?? 1;
+    if (!running && !selfie) this.inSpeed *= this.walkMul;   // (el de la selfie ya entra rápido)
     this.body = scene.add.container(0, 0).setScale((side < 0 ? 1 : -1) * sc, sc);
     this.flashDot = scene.add.circle(32, -386, 26, 0xffffff, 0.95).setVisible(false);
     if (this.spr) {
@@ -83,7 +87,7 @@ export class Bystander extends Prop {
   // corriendo, para que las piernas vayan a ese ritmo. Si ya está andando, solo cambia la velocidad
   anim(name, speed, timeScale = 1) {
     if (!this.sprite) return;
-    if (speed) timeScale = speed / (name === 'run' ? this.spr.runSpeed : this.spr.walkSpeed);
+    if (speed) timeScale = speed / ((name === 'run' ? this.spr.runSpeed : this.spr.walkSpeed) * this.sc);
     const key = this.spr.anims[name], a = this.sprite.anims;
     this.animName = name;
     if (a.currentAnim?.key === key && a.isPlaying) { a.timeScale = timeScale; return; }
@@ -107,8 +111,8 @@ export class Bystander extends Prop {
     if (!this.spr) return;
     const [fw, fh] = SHADOWS.fan, [w, h, cx] = this.spr.shadows?.[this.animName] ?? [fw, fh, SHADOWS.fanX];
     const k = Math.min(1, dt * SHADOWS.follow), facing = Math.sign(this.body.scaleX), sh = this.shadow;
-    sh.setDisplaySize(sh.displayWidth + (w - sh.displayWidth) * k, sh.displayHeight + (h - sh.displayHeight) * k);
-    sh.x += (cx * facing - sh.x) * k;
+    sh.setDisplaySize(sh.displayWidth + (w * this.sc - sh.displayWidth) * k, sh.displayHeight + (h - sh.displayHeight) * k);
+    sh.x += (cx * this.sc * facing - sh.x) * k;
   }
 
   // El de la selfie viene corriendo o se la está sacando: mientras, no entra nadie
@@ -169,7 +173,7 @@ export class Bystander extends Prop {
       if (this.timer >= this.hitTime) { this.state = 'flee'; this.flip(); this.anim('run', BYSTANDER.fleeSpeed); }
     } else {
       const flee = this.state === 'flee';
-      this.root.x += this.side * (flee ? BYSTANDER.fleeSpeed : BYSTANDER.leaveSpeed) * dt;
+      this.root.x += this.side * (flee ? BYSTANDER.fleeSpeed : BYSTANDER.leaveSpeed * this.walkMul) * dt;
       this.bob(flee);
       if (d > W / 2 + 450) this.remove();
     }
@@ -180,7 +184,7 @@ export class Bystander extends Prop {
     this.state = 'out';
     this.flashDot.setVisible(false);
     this.flip();
-    this.anim('walk', BYSTANDER.leaveSpeed);
+    this.anim('walk', BYSTANDER.leaveSpeed * this.walkMul);
   }
 
   // Pegarle te sacó la última vida: mira a Duki y hace el golpe hasta la cara de dolor (spr.painFrame), donde se

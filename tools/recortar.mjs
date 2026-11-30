@@ -19,6 +19,17 @@
 //                           a la derecha, como Duki, y el juego los espeja según el lado)
 //   --estela                deja blanca y semitransparente la estela dibujada (como "estela": true en nombres.json)
 //   --suela                 no borra como sombra la suela oscura de las botas (ver SOLE_K)
+//   --suela-k K / --suela-h PX   hasta qué brillo (fracción del fondo) y cuántos px debajo de lo sólido es suela
+//   --sombra-alto PX        la sombra del piso se busca solo hasta esta altura sobre el pie más bajo (por defecto 40)
+//   --mate                  el borde (la mezcla del dibujo con el fondo, que quedaba como una línea gris) toma el color
+//                           de un poco más adentro y la transparencia de cuánto fondo tiene; come 1 px en vez de ERODE
+//   --vidrio                el fondo que se ve a través de un vidrio (el visor del casco del policía) queda como vidrio:
+//                           blanco semitransparente parejo (si no, parte salía vacía y parte gris sólido)
+//   --sombra-tol N          cuánto puede diferir del fondo oscurecido para ser sombra (por defecto 13; menos protege
+//                           suelas oscuras de otro tono, como las del policía)
+//   --pies                  centra el personaje por los pies (lo que toca el piso en el cuadro --ref) y no por todo
+//                           el cuerpo: para los que llevan algo adelante (el bastón del policía corría el pivote
+//                           80 px delante de los pies)
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
@@ -36,13 +47,15 @@ const T_IN = 16;        // menos que esto: fondo seguro
 const HUE_W = 2;        // cuánto pesa la diferencia de tono en la distancia al fondo
 const T_OUT = 44;       // más que esto: personaje seguro (en el medio, borde semitransparente)
 const SHADOW_K = [0.35, 1.03]; // la sombra es el mismo color del fondo, más oscuro (factor de brillo)
-const SHADOW_RES = 13;  // tolerancia de "mismo color" para la sombra
-const SHADOW_ABOVE = 40; // la sombra se busca desde esta altura por encima de la suela (px del video)
+let SHADOW_RES = 13;    // tolerancia de "mismo color" para la sombra (--sombra-tol: el policía, 7; su suela marrón oscura
+                        // queda a 11,6 del fondo oscurecido y se borraba como sombra)
+let SHADOW_ABOVE = 40; // la sombra se busca desde esta altura por encima de la suela (px del video; --sombra-alto)
 // --suela: la suela de goma oscura (botas del zombie) tiene el tono del fondo oscurecido y se borraba a medias como
 // sombra (quedaban "dientes" negros). Lo muy oscuro (menos de SOLE_K del brillo del fondo; la sombra de verdad anda
 // por 0,5) hasta SOLE_H px debajo del personaje sólido es suela.
-const SOLE_K = 0.42;
-const SOLE_H = 16;
+// (--suela-k / --suela-h los cambian: la suela del policía es marrón oscuro, al 47% del brillo del fondo, y más alta)
+let SOLE_K = 0.42;
+let SOLE_H = 16;
 const HOLE_MIN = 120;   // huecos de fondo encerrados (entre brazo y cuerpo) de al menos estos px
 const HOLE_SAT = 16;    // hueco: gris casi sin color (máx-mín de RGB)...
 const HOLE_LUM = 24;    // ...y con un brillo parecido al del fondo
@@ -57,7 +70,7 @@ const SPECK_MAX = 400;  // manchitas sueltas de menos que esto se borran
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const flag = (k) => args.includes('--' + k);
-const valued = new Set(['desde', 'hasta', 'ref', 'alto', 'escala', 'out', 'lienzo', 'previa', 'cuadros', 'accion', 'nombre', 'nombres']);
+const valued = new Set(['desde', 'hasta', 'ref', 'alto', 'escala', 'out', 'lienzo', 'previa', 'cuadros', 'accion', 'nombre', 'nombres', 'suela-k', 'suela-h', 'sombra-alto', 'sombra-tol']);
 const pos = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && valued.has(args[i - 1].slice(2))));
 let [video, name] = pos;
 // --accion NOMBRE: toma video, nombre y cuadros de tools/nombres/duki.json (lo que eligió tools/acciones.mjs)
@@ -85,7 +98,21 @@ const ENTRY = ACCION ?? (() => {
   } catch { return {}; }
 })();
 const QUITAR = flag('quitar-efecto') || ENTRY.efecto === 'quitar';
+const VIDRIO = flag('vidrio');
+const MATE = flag('mate');
+// --mate: ancho (px del video) del borde que se separa del fondo, y qué tan distinto del fondo tiene que ser el color de
+// adentro para calcularlo (si se parece al fondo no se puede saber cuánto es de cada uno)
+const MATE_B = 3, MATE_MIN = 30;
+// ...y lo que se parece al fondo (tono y brillo) a menos de MATE_NEAR px de lo transparente también se separa
+const MATE_TONE = 24, MATE_LUM = 26, MATE_NEAR = 16, MATE_HOLE_MIN = 30;
+// vidrio: el fondo aclarado hacia GLASS_C (sin otro tono) en una zona de al menos GLASS_MIN px; queda de ese color
+// con la transparencia de cuánto aclara (entre GLASS_A), y el fondo puro de adentro de la zona, con la mínima
+const GLASS_C = [235, 240, 248], GLASS_T = [0.05, 0.8], GLASS_RES = 14, GLASS_MIN = 100, GLASS_A = [0.45, 0.8], GLASS_RIM = 0.6, GLASS_RIM_N = 10, HOLE_RIM = 0.035, GLASS_FILL_A = 200;
 const SUELA = flag('suela');
+if (opt('suela-k')) SOLE_K = +opt('suela-k');
+if (opt('suela-h')) SOLE_H = +opt('suela-h');
+if (opt('sombra-alto')) SHADOW_ABOVE = +opt('sombra-alto');
+if (opt('sombra-tol')) SHADOW_RES = +opt('sombra-tol');
 const ESTELA = flag('estela') || !!ENTRY.estela || QUITAR;
 if (!video || !name) { console.log('Uso: npm run recortar -- <video> <nombre> [--desde N] [--hasta N] [--alto PX]   o   npm run recortar -- --accion jab'); process.exit(1); }
 
@@ -165,6 +192,10 @@ const plate = new Float64Array(N * 3);
   }
 }
 
+// Cuánto color tiene un posible hueco: sin --mate, respecto del gris (máx - mín de RGB); con --mate, respecto del tono
+// del fondo
+const holeTone = (r, g, b, pr, pg, pb) => MATE ? Math.hypot((r - g) - (pr - pg), (b - g) - (pb - pg)) : Math.max(r, g, b) - Math.min(r, g, b);
+
 // ---- 2) Recorte de cada cuadro ----
 function cut(f) {
   const a = new Uint8Array(N).fill(255);
@@ -180,7 +211,8 @@ function cut(f) {
     bright[p] = k;
     if (k > SHADOW_K[0] && k < SHADOW_K[1] && Math.hypot(r - k * pr, g - k * pg, b - k * pb) < SHADOW_RES) shadow[p] = 1;
     // gris neutro del brillo del fondo: en los huecos cerrados (entre brazos) el video pinta el fondo un poco más cálido
-    if (Math.max(r, g, b) - Math.min(r, g, b) < HOLE_SAT && Math.abs((r + g + b) - (pr + pg + pb)) / 3 < HOLE_LUM) gray[p] = 1;
+    // (con --mate el tono se compara con el del fondo: el de la fan 2 es lavanda y nunca daba "gris sin color")
+    if (holeTone(r, g, b, pr, pg, pb) < HOLE_SAT && Math.abs((r + g + b) - (pr + pg + pb)) / 3 < HOLE_LUM) gray[p] = 1;
   }
   // La sombra solo está en el piso: debajo de la parte de abajo de los pies (si no, se come bordes oscuros del pantalón)
   let feet = 0;
@@ -234,6 +266,23 @@ function cut(f) {
     }
     return n ? w / n : 0;
   };
+  // Qué parte de lo que lo rodea es el borde blanco azulado de un vidrio (--vidrio): el fondo aclarado hacia GLASS_C
+  // casi del todo (los cordones crema no cuentan: tiran a cálido)
+  const rimAround = (comp, id) => {
+    let w = 0, n = 0;
+    for (const c of comp) {
+      const x = c % VW, y = (c / VW) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= VW || ny >= VH || lab[ny * VW + nx] === id) continue;
+        const sx = x + dx * 4, sy = y + dy * 4;
+        if (sx < 0 || sy < 0 || sx >= VW || sy >= VH) continue;
+        const s = sy * VW + sx; if (lab[s] === id || dist[s] < T_OUT) continue;
+        n++; if (glassT(f, s) > GLASS_RIM) w++;
+      }
+    }
+    return n ? w / n : 0;
+  };
   for (let p = 0, id = 1; p < N; p++) {
     const seed = (q) => dist[q] < T_IN * 0.8 || gray[q];
     if (seen[p] || lab[p] || !seed(p)) continue;
@@ -241,13 +290,17 @@ function cut(f) {
     while (q.length) { const c = q.pop(); comp.push(c); const x = c % VW;
       for (const n of [x > 0 ? c - 1 : -1, x < VW - 1 ? c + 1 : -1, c - VW, c + VW]) if (n >= 0 && n < N && !lab[n] && !seen[n] && seed(n)) { lab[n] = id; q.push(n); } }
     id++;
-    if (comp.length < HOLE_MIN) continue;
+    if (comp.length < (MATE ? MATE_HOLE_MIN : HOLE_MIN)) continue;   // (con --mate, también los espacios finitos entre mechones)
     // La sombra gris de la remera blanca se parece al fondo: un hueco de verdad no está rodeado de blanco
     const white = whiteAround(comp, id - 1);
-    if (process.env.DEBUG_HUECOS) { let sx = 0, sy = 0; for (const c of comp) { sx += c % VW; sy += (c / VW) | 0; } console.log('hueco', curFrame, comp.length, Math.round(sx / comp.length), Math.round(sy / comp.length), white.toFixed(2)); }
+    const rim = VIDRIO ? rimAround(comp, id - 1) : 0;
+    if (process.env.DEBUG_HUECOS) { let sx = 0, sy = 0; for (const c of comp) { sx += c % VW; sy += (c / VW) | 0; } console.log('hueco', curFrame, comp.length, Math.round(sx / comp.length), Math.round(sy / comp.length), white.toFixed(2), rim.toFixed(2)); }
     // si casi todo el hueco es exactamente el fondo (no un gris parecido), es fondo aunque lo rodee blanco (la estela)
     const exact = comp.reduce((s, q) => s + (dist[q] < T_IN * 0.8 ? 1 : 0), 0) / comp.length;
     if (white > HOLE_WHITE && exact < 0.6) continue;
+    // --vidrio: rodeado en parte del borde blanco azulado del visor, es el vidrio delante del casco (un gris violáceo con
+    // el brillo del fondo), no un hueco (los de entre brazos, cuerpo y piernas no llegan a HOLE_RIM)
+    if (rim >= HOLE_RIM) continue;
     for (const q of comp) hole[q] = 1;
     st.push(...comp); flood();
   }
@@ -259,7 +312,7 @@ function cut(f) {
       const x = p % VW;
       if (!((x > 0 && hole[p - 1]) || (x < VW - 1 && hole[p + 1]) || (p >= VW && hole[p - VW]) || (p < N - VW && hole[p + VW]))) continue;
       const r = f[p * 3], g = f[p * 3 + 1], b = f[p * 3 + 2];
-      if (Math.max(r, g, b) - Math.min(r, g, b) < HOLE_SAT * 1.8 && Math.abs((r + g + b) - (plate[p * 3] + plate[p * 3 + 1] + plate[p * 3 + 2])) / 3 < HOLE_LUM * 1.6) grow.push(p);
+      if (holeTone(r, g, b, plate[p * 3], plate[p * 3 + 1], plate[p * 3 + 2]) < HOLE_SAT * 1.8 && Math.abs((r + g + b) - (plate[p * 3] + plate[p * 3 + 1] + plate[p * 3 + 2])) / 3 < HOLE_LUM * 1.6) grow.push(p);
     }
     for (const p of grow) { hole[p] = 1; seen[p] = 1; }
   }
@@ -296,7 +349,7 @@ function cut(f) {
     }
   }
   // Contorno: el borde del personaje mezcla su color con el gris del fondo y queda una línea gris; se come ERODE px
-  for (let it = 0; it < ERODE; it++) {
+  for (let it = 0; it < (MATE ? 1 : ERODE); it++) {
     const edge = [];
     for (let p = 0; p < N; p++) {
       if (!a[p]) continue;
@@ -348,7 +401,150 @@ function cut(f) {
       out[p * 4 + k] = Math.max(0, Math.min(255, Math.round(v)));
     }
   }
+  if (MATE) matte(f, out);
+  if (VIDRIO) glass(f, out, hole);
   return out;
+}
+
+// Mate (--mate): cada píxel del borde es una mezcla del color de adentro (fg, el de MATE_B px más adentro, propagado
+// hacia afuera) con el fondo; toma el color fg y la transparencia de cuánto fg tiene (proyección sobre fg - fondo)
+function matte(f, out) {
+  const solid = (p) => out[p * 4 + 3] >= 250;
+  const d = new Int32Array(N).fill(1e9), q = [];
+  for (let p = 0; p < N; p++) if (!solid(p)) { d[p] = 0; q.push(p); }
+  for (let h = 0; h < q.length; h++) {
+    const p = q[h], x = p % VW, nd = d[p] + 1;
+    if (nd > MATE_B + 1) continue;
+    for (const n of [x > 0 ? p - 1 : -1, x < VW - 1 ? p + 1 : -1, p - VW, p + VW]) if (n >= 0 && n < N && d[n] > nd) { d[n] = nd; q.push(n); }
+  }
+  // parecido al fondo (borroneado por el movimiento, mechones pálidos): se separa aunque esté más adentro del borde
+  const bgLike = (p) => holeTone(f[p * 3], f[p * 3 + 1], f[p * 3 + 2], plate[p * 3], plate[p * 3 + 1], plate[p * 3 + 2]) < MATE_TONE
+    && Math.abs(f[p * 3] + f[p * 3 + 1] + f[p * 3 + 2] - plate[p * 3] - plate[p * 3 + 1] - plate[p * 3 + 2]) / 3 < MATE_LUM;
+  const dd = new Int32Array(N).fill(1e9), q2 = [];
+  for (let p = 0; p < N; p++) if (!out[p * 4 + 3]) { dd[p] = 0; q2.push(p); }
+  for (let h = 0; h < q2.length; h++) {
+    const p = q2[h], x = p % VW, nd = dd[p] + 1;
+    if (nd > MATE_NEAR) continue;
+    for (const n of [x > 0 ? p - 1 : -1, x < VW - 1 ? p + 1 : -1, p - VW, p + VW]) if (n >= 0 && n < N && dd[n] > nd) { dd[n] = nd; q2.push(n); }
+  }
+  const pale = new Uint8Array(N);
+  for (let p = 0; p < N; p++) if (out[p * 4 + 3] && dd[p] <= MATE_NEAR && bgLike(p)) pale[p] = 1;
+  if (process.env.DEBUG_MATE_IMG) {
+    const dbg = Buffer.alloc(N * 3);
+    for (let p = 0; p < N; p++) { const c = pale[p] ? [0, 230, 0] : !out[p * 4 + 3] ? [255, 0, 255] : [f[p * 3], f[p * 3 + 1], f[p * 3 + 2]]; dbg[p * 3] = c[0]; dbg[p * 3 + 1] = c[1]; dbg[p * 3 + 2] = c[2]; }
+    sharp(dbg, { raw: { width: VW, height: VH, channels: 3 } }).png().toFile(process.env.DEBUG_MATE_IMG + '_' + curFrame + '.png');
+  }
+  const fg = new Float32Array(N * 3), has = new Uint8Array(N);
+  for (let p = 0; p < N; p++) if (d[p] > MATE_B && !pale[p]) { has[p] = 1; for (let k = 0; k < 3; k++) fg[p * 3 + k] = f[p * 3 + k]; }
+  const fill = (test) => {
+    const add = [];
+    for (let p = 0; p < N; p++) {
+      if (has[p] || !test(p)) continue;
+      const x = p % VW; let c = 0, r = 0, g = 0, b = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, n = p + dy * VW + dx; if ((!dx && !dy) || nx < 0 || nx >= VW || n < 0 || n >= N || !has[n]) continue;
+        c++; r += fg[n * 3]; g += fg[n * 3 + 1]; b += fg[n * 3 + 2];
+      }
+      if (c) add.push([p, r / c, g / c, b / c]);
+    }
+    for (const [p, r, g, b] of add) { has[p] = 1; fg[p * 3] = r; fg[p * 3 + 1] = g; fg[p * 3 + 2] = b; }
+  };
+  for (let k = MATE_B; k >= 1; k--) fill((p) => d[p] === k && !pale[p]);
+  for (let k = 0; k < MATE_NEAR; k++) fill((p) => pale[p] && d[p] > 0);   // lo pálido, desde lo que no es fondo
+  for (let k = 0; k < 2; k++) fill((p) => d[p] === 0 && out[p * 4 + 3] > 0);
+  for (let p = 0; p < N; p++) {
+    if (!has[p] || (d[p] > MATE_B && !pale[p]) || (d[p] === 0 && !out[p * 4 + 3])) continue;
+    const v = [0, 1, 2].map((k) => f[p * 3 + k] - plate[p * 3 + k]), w = [0, 1, 2].map((k) => fg[p * 3 + k] - plate[p * 3 + k]);
+    const ww = w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
+    if (ww < MATE_MIN * MATE_MIN) continue;
+    const t = Math.max(0, Math.min(1, (v[0] * w[0] + v[1] * w[1] + v[2] * w[2]) / ww));
+    if (t >= 0.9 && d[p] > 0 && !pale[p]) continue;   // ya es del color de adentro (las luces del borde se quedan)
+    for (let k = 0; k < 3; k++) out[p * 4 + k] = Math.round(fg[p * 3 + k]);
+    out[p * 4 + 3] = Math.round(255 * t);
+  }
+}
+
+// cuánto se aclaró el fondo hacia GLASS_C en p (0 = fondo, 1 = GLASS_C); -1 si tira a otro tono
+function glassT(f, p) {
+  const v = [0, 1, 2].map((k) => f[p * 3 + k] - plate[p * 3 + k]), w = [0, 1, 2].map((k) => GLASS_C[k] - plate[p * 3 + k]);
+  const ww = w[0] * w[0] + w[1] * w[1] + w[2] * w[2], tt = (v[0] * w[0] + v[1] * w[1] + v[2] * w[2]) / ww;
+  return Math.hypot(v[0] - tt * w[0], v[1] - tt * w[1], v[2] - tt * w[2]) < GLASS_RES * 1.5 ? tt : -1;
+}
+
+// Vidrio (--vidrio): zonas grandes de fondo aclarado hacia blanco (lo que se ve a través del visor) y el fondo de
+// adentro de ellas pasan a blanco semitransparente
+function glass(f, out, hole) {
+  const t = new Float32Array(N), res = new Float32Array(N), cand = new Uint8Array(N);
+  for (let p = 0; p < N; p++) {
+    const v = [0, 1, 2].map((k) => f[p * 3 + k] - plate[p * 3 + k]), w = [0, 1, 2].map((k) => GLASS_C[k] - plate[p * 3 + k]);
+    const ww = w[0] * w[0] + w[1] * w[1] + w[2] * w[2], tt = (v[0] * w[0] + v[1] * w[1] + v[2] * w[2]) / ww;
+    t[p] = tt; res[p] = Math.hypot(v[0] - tt * w[0], v[1] - tt * w[1], v[2] - tt * w[2]);
+    if (res[p] < GLASS_RES && tt > GLASS_T[0] && tt < GLASS_T[1]) cand[p] = 1;
+  }
+  // zonas de vidrio (fondo aclarado hacia GLASS_C) de al menos GLASS_MIN px
+  const mask = new Uint8Array(N), lab = new Uint8Array(N);
+  for (let p = 0; p < N; p++) {
+    if (cand[p] !== 1 || lab[p]) continue;
+    const comp = [], q = [p]; lab[p] = 1;
+    while (q.length) { const c = q.pop(); comp.push(c); const x = c % VW;
+      for (const n of [x > 0 ? c - 1 : -1, x < VW - 1 ? c + 1 : -1, c - VW, c + VW]) if (n >= 0 && n < N && cand[n] === 1 && !lab[n]) { lab[n] = 1; q.push(n); } }
+    if (process.env.DEBUG_VIDRIO && comp.length >= 40) { let sx = 0, sy = 0; for (const c of comp) { sx += c % VW; sy += (c / VW) | 0; } console.log('cand', curFrame, comp.length, Math.round(sx / comp.length), Math.round(sy / comp.length)); }
+    if (comp.length < GLASS_MIN) continue;
+    // tiene que tocar el borde blanco del visor (los huecos entre brazos y cuerpo, que el video pinta un poco más
+    // claros que el fondo, no lo tocan)
+    let rim = 0;
+    for (const c of comp) { const x = c % VW; for (const n of [x > 1 ? c - 2 : -1, x < VW - 2 ? c + 2 : -1, c - 2 * VW, c + 2 * VW]) if (n >= 0 && n < N && t[n] > GLASS_RIM && res[n] < GLASS_RES * 1.5) rim++; }
+    if (process.env.DEBUG_VIDRIO) { let sx = 0, sy = 0; for (const c of comp) { sx += c % VW; sy += (c / VW) | 0; } console.log('vidrio', curFrame, comp.length, Math.round(sx / comp.length), Math.round(sy / comp.length), 'borde', rim); }
+    if (rim < GLASS_RIM_N) continue;
+    for (const c of comp) mask[c] = 1;
+  }
+  // el visor: el vidrio más su borde blanco pegado; en cada fila, lo que quedó transparente entre su borde izquierdo y
+  // el derecho también es vidrio (adentro el video pinta el fondo con manchas y salía a parches)
+  const isRim = (p) => t[p] > GLASS_RIM && res[p] < GLASS_RES * 1.5;
+  const vis = new Uint8Array(N), q = [];
+  for (let p = 0; p < N; p++) if (mask[p]) { vis[p] = 1; q.push(p); }
+  while (q.length) { const c = q.pop(); const x = c % VW;
+    for (const n of [x > 0 ? c - 1 : -1, x < VW - 1 ? c + 1 : -1, c - VW, c + VW]) if (n >= 0 && n < N && !vis[n] && isRim(n)) { vis[n] = 1; q.push(n); } }
+  for (let y = 0; y < VH; y++) {
+    let x0 = -1, x1 = -1;
+    for (let x = 0; x < VW; x++) if (vis[y * VW + x]) { if (x0 < 0) x0 = x; x1 = x; }
+    if (x0 < 0) continue;
+    for (let x = x0; x <= x1; x++) { const p = y * VW + x; if (!mask[p] && !vis[p] && out[p * 4 + 3] < GLASS_FILL_A && t[p] > -0.15) mask[p] = 1; }
+  }
+  // los huecos cerrados que tocan el visor (entre el casco y el borde del visor) también son vidrio
+  const lab3 = new Uint8Array(N);
+  for (let p = 0; p < N; p++) {
+    if (!hole[p] || lab3[p]) continue;
+    const comp = [], q2 = [p]; lab3[p] = 1; let touch = false;
+    while (q2.length) { const c = q2.pop(); comp.push(c); const x = c % VW;
+      for (const n of [x > 0 ? c - 1 : -1, x < VW - 1 ? c + 1 : -1, c - VW, c + VW, x > 1 ? c - 2 : -1, x < VW - 2 ? c + 2 : -1, c - 2 * VW, c + 2 * VW]) {
+        if (n < 0 || n >= N) continue; if (vis[n]) touch = true; if (hole[n] && !lab3[n] && Math.abs((n % VW) - x) <= 1) { lab3[n] = 1; q2.push(n); } } }
+    if (touch) for (const c of comp) if (out[c * 4 + 3] < GLASS_FILL_A) mask[c] = 1;
+  }
+  // costuras: lo transparente entre el vidrio y el cuerpo (el borde que se come siempre) también es vidrio, si casi todo
+  // lo que lo rodea es vidrio o cuerpo (por fuera del visor no: ahí lo rodea el fondo)
+  for (let it = 0; it < 3; it++) {
+    const add = [];
+    for (let y = 1; y < VH - 1; y++) for (let x = 1; x < VW - 1; x++) {
+      const p = y * VW + x; if (mask[p] || out[p * 4 + 3] >= 60) continue;
+      let m = 0, k = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { if (!dx && !dy) continue; const n = p + dy * VW + dx; if (mask[n]) { m++; k++; } else if (out[n * 4 + 3] >= 128) k++; }
+      if (m && k >= 5) add.push(p);
+    }
+    for (const p of add) mask[p] = 1;
+  }
+  if (process.env.DEBUG_VIDRIO_IMG) {   // vidrio verde, borde amarillo, transparente magenta (para revisar)
+    const d = Buffer.alloc(N * 3);
+    for (let p = 0; p < N; p++) {
+      const c = mask[p] ? [0, 200, 0] : vis[p] ? [255, 230, 0] : out[p * 4 + 3] < 60 ? [255, 0, 255] : [f[p * 3], f[p * 3 + 1], f[p * 3 + 2]];
+      d[p * 3] = c[0]; d[p * 3 + 1] = c[1]; d[p * 3 + 2] = c[2];
+    }
+    sharp(d, { raw: { width: VW, height: VH, channels: 3 } }).png().toFile(process.env.DEBUG_VIDRIO_IMG + '_' + curFrame + '.png');
+  }
+  for (let p = 0; p < N; p++) if (mask[p]) {
+    const al = Math.max(GLASS_A[0], Math.min(GLASS_A[1], t[p]));
+    out[p * 4] = GLASS_C[0]; out[p * 4 + 1] = GLASS_C[1]; out[p * 4 + 2] = GLASS_C[2]; out[p * 4 + 3] = Math.round(al * 255);
+  }
 }
 
 function bbox(rgba) {
@@ -364,9 +560,15 @@ function bbox(rgba) {
 let place = null, curFrame = -1;
 await frames((f, i) => {
   if (i !== ref) return;
-  const b = bbox(cut(f));
+  const rgba = cut(f), b = bbox(rgba);
   const scale = opt('escala') ? +opt('escala') : +opt('alto', 405) / (b.y1 - b.y0 + 1);
-  place = { scale, cx: (b.x0 + b.x1) / 2, feet: b.y1 };
+  let cx = (b.x0 + b.x1) / 2;
+  if (flag('pies')) {   // centro de lo opaco en las filas pegadas al piso
+    let fx0 = VW, fx1 = -1;
+    for (let y = b.y1 - 12; y <= b.y1; y++) for (let x = 0; x < VW; x++) if (rgba[(y * VW + x) * 4 + 3] > 128) { fx0 = Math.min(fx0, x); fx1 = Math.max(fx1, x); }
+    if (fx1 >= 0) cx = (fx0 + fx1) / 2;
+  }
+  place = { scale, cx, feet: b.y1 };
   console.log(`personaje ${b.x1 - b.x0 + 1}x${b.y1 - b.y0 + 1} px en el cuadro ${i} -> escala ${scale.toFixed(3)}`);
 });
 if (!place) throw new Error('El video no tiene el cuadro ' + ref);

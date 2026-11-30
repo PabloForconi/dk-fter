@@ -325,7 +325,8 @@ export default class GameScene extends Phaser.Scene {
     const reaches = (s) => s.reach - COMBO.overlap + (s.step ?? COMBO.maxStep) + COMBO.enemySlack >= target.front();
     if (target.type.jumps) strike = STRIKES[ACCIONES.antiJump];
     else if (type === 'kick' && target.front() < COMBO.punchFront + ACCIONES.longPunch) strike = STRIKES.uno_dos;
-    if (target.guarding && target.blocks + 1 >= target.guardHits && reaches(STRIKES[ACCIONES.guardBreak])) strike = STRIKES[ACCIONES.guardBreak];
+    // el que termina de romper la guardia es la piña baja (también si la rompería el segundo impacto del uno-dos)
+    if (target.guarding && target.blocks + (strike.hits ?? 1) >= target.guardHits && reaches(STRIKES[ACCIONES.guardBreak])) strike = STRIKES[ACCIONES.guardBreak];
 
     // Pesado o remate: uno al azar entre los que llegan (los nuevos tienen alcances distintos).
     // De piña depende de la altura: contra los más altos el uppercut, contra los de su estatura el puño giratorio
@@ -610,7 +611,7 @@ export default class GameScene extends Phaser.Scene {
     if (target.guarding) {
       if (!big) {
         // Golpe común contra la guardia: no hace daño pero la rompe (la cadena sigue)
-        const broke = target.block();
+        const broke = target.block(strike.key === ACCIONES.guardBreak);   // (la piña baja le da abajo)
         this.combo++;
         this.comboAt = this.now();
         this.maxCombo = Math.max(this.maxCombo, this.combo);

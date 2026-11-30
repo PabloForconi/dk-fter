@@ -1,8 +1,8 @@
 // Panel de debug (solo con ?debug en la dirección). Es HTML encima del juego, así los toques sobre el
 // panel no le llegan al juego.
 // - La partida arranca sin enemigos: no viene nadie hasta que elegís.
-// - Elegir un enemigo lo deja marcado y vienen de a uno: cuando no queda ninguno vivo, entra otro igual
-//   (por el lado elegido). Tocarlo de nuevo lo desmarca y no viene nadie más.
+// - Tocar un enemigo lo marca (se pueden marcar varios): de cada tipo marcado hay siempre uno, cuando el suyo
+//   muere entra otro igual (por el lado elegido). Tocarlo de nuevo lo desmarca.
 // - "Todos juntos" trae uno de cada tipo a la vez (una sola vez). "Juego normal" vuelve a la aparición de siempre.
 // - FAN y SELFIE (debajo del botón DEBUG, siempre a mano; en PC, teclas F y S) traen un fan en cualquier momento,
 //   también en el juego normal, por el lado elegido en el panel.
@@ -20,10 +20,10 @@ const hex = (n) => '#' + n.toString(16).padStart(6, '0');
 export default function debugPanel(game) {
   const scene = () => game.scene.getScene('game');
   let lado = 0;            // -1 izquierda, 0 al azar, 1 derecha
-  let elegido = null;      // tipo que viene de a uno (o 'pinza' / 'boss')
+  const marcados = new Set();   // tipos que vienen de a uno cada uno (o 'pinza' / 'boss')
+  const waits = {};             // s hasta que entra el siguiente de cada tipo
   let normal = false;      // aparición normal del juego
   let god = false;         // vidas infinitas
-  let wait = 0;
 
   const css = document.createElement('style');
   css.textContent = `
@@ -62,7 +62,7 @@ export default function debugPanel(game) {
     <div class="row"><input id="dbg-speed" type="range" min="0.05" max="2" step="0.05" value="1" aria-label="Velocidad del juego"><button data-a="vel1">1x</button></div>
     <h3>Lado</h3>
     <div class="row"><button data-lado="-1">← Izquierda</button><button data-lado="0" class="on">Al azar</button><button data-lado="1">Derecha →</button></div>
-    <h3>Viene de a uno</h3>
+    <h3>Vienen de a uno (marcá los que quieras)</h3>
     <div class="row">${TIPOS.map(typeBtn).join('')}${EXTRA.map(typeBtn).join('')}</div>
     <h3>Todos juntos</h3>
     <button data-a="todos" class="big">Uno de cada (sin el jefe)</button>
@@ -96,20 +96,25 @@ export default function debugPanel(game) {
     gs.enemies.push(e);
     return e;
   }
-  function spawnElegido() {
+  function spawnTipo(key) {
     const gs = scene();
-    if (elegido === 'boss') gs.spawnBoss();
-    else if (elegido === 'pinza') gs.pincer(spawn('grabber'));
-    else spawn(elegido);
+    if (key === 'boss') gs.spawnBoss();
+    else if (key === 'pinza') gs.pincer(spawn('grabber'));
+    else spawn(key);
   }
+  // ¿hay uno vivo de este tipo marcado?
+  const vivo = (key) => scene().enemies.some((e) => e.alive &&
+    (key === 'boss' ? e.type.boss : key === 'pinza' ? e.type.grab : e.typeKey === key));
 
-  // Reemplaza la aparición del juego: nada, el elegido de a uno, o la normal
+  // Reemplaza la aparición del juego: nada, uno de cada tipo marcado, o la normal
   function spawner(dt) {
     const gs = scene();
     if (normal) return Object.getPrototypeOf(gs).updateSpawner.call(gs, dt);
-    if (!elegido || gs.enemies.some((e) => e.alive)) { wait = NEXT_DELAY; return; }
-    wait -= dt;
-    if (wait <= 0) { spawnElegido(); wait = NEXT_DELAY; }
+    for (const key of marcados) {
+      if (vivo(key)) { waits[key] = NEXT_DELAY; continue; }
+      waits[key] = (waits[key] ?? NEXT_DELAY) - dt;
+      if (waits[key] <= 0) { spawnTipo(key); waits[key] = NEXT_DELAY; }
+    }
   }
   const hook = () => { const gs = scene(); if (gs && gs.updateSpawner !== spawner) gs.updateSpawner = spawner; };
 
@@ -117,9 +122,9 @@ export default function debugPanel(game) {
   function status() {
     const gs = scene(); if (!gs) return;
     const vivos = gs.enemies.filter((e) => e.alive).length;
-    const que = normal ? '<b>juego normal</b>' : elegido ? `viene <b>${NOMBRES[elegido]}</b> de a uno` : '<b>no viene nadie</b> (elegí un enemigo)';
+    const que = normal ? '<b>juego normal</b>' : marcados.size ? `vienen de a uno: <b>${[...marcados].map((k) => NOMBRES[k]).join(', ')}</b>` : '<b>no viene nadie</b> (marcá enemigos)';
     $('#dbg-status').innerHTML = `${que}<br>${playing() ? `${vivos} vivos · ${gs.kills} muertes · ${gs.lives} vidas` : 'Tocá el juego para empezar la partida'}`;
-    panel.querySelectorAll('[data-tipo]').forEach((b) => b.classList.toggle('on', b.dataset.tipo === elegido && !normal));
+    panel.querySelectorAll('[data-tipo]').forEach((b) => b.classList.toggle('on', marcados.has(b.dataset.tipo) && !normal));
     $('[data-a="normal"]').classList.toggle('on', normal);
     $('[data-a="god"]').classList.toggle('on', god);
   }
@@ -155,10 +160,15 @@ export default function debugPanel(game) {
       lado = +b.dataset.lado;
       panel.querySelectorAll('[data-lado]').forEach((x) => x.classList.toggle('on', x === b));
     } else if (b.dataset.tipo) {
-      // marcarlo: entra uno ya (si no hay nadie) y después de a uno; tocarlo de nuevo lo desmarca
-      elegido = elegido === b.dataset.tipo && !normal ? null : b.dataset.tipo;
-      normal = false;
-      if (elegido && playing() && !gs.enemies.some((e) => e.alive)) { spawnElegido(); wait = NEXT_DELAY; }
+      // marcarlo: entra uno ya (si no hay ninguno de ese tipo) y después de a uno; tocarlo de nuevo lo desmarca
+      const key = b.dataset.tipo;
+      if (normal) { normal = false; marcados.clear(); }
+      if (marcados.has(key)) marcados.delete(key);
+      else {
+        marcados.add(key);
+        if (playing() && !vivo(key)) spawnTipo(key);
+        waits[key] = NEXT_DELAY;
+      }
     } else switch (b.dataset.a) {
       case 'cerrar': panel.hidden = true; btn.hidden = false; quick.hidden = false; break;
       case 'vel1': setSpeed(1); break;
@@ -169,7 +179,7 @@ export default function debugPanel(game) {
         TIPOS.forEach(([key], i) => { const s = lado || (i % 2 ? 1 : -1); spawn(key, s, n[s]++ * 150); });
         break;
       }
-      case 'normal': normal = !normal; if (normal) elegido = null; break;
+      case 'normal': normal = !normal; if (normal) marcados.clear(); break;
       case 'god': god = !god; break;
       case 'limpiar':
         if (!playing()) break;
@@ -192,5 +202,5 @@ export default function debugPanel(game) {
     if (god && gs?.mode === 'playing' && gs.lives < PLAYER.lives) { gs.lives = PLAYER.lives; gs.emitHud(); }
   });
   setInterval(() => { if (!panel.hidden) status(); }, 500);
-  game.events.on('mode', () => { hook(); wait = NEXT_DELAY; status(); });
+  game.events.on('mode', () => { hook(); for (const k in waits) waits[k] = NEXT_DELAY; status(); });
 }
