@@ -228,7 +228,7 @@ export default class UIScene extends Phaser.Scene {
     if (b.intro) this.showBig('¡JEFE!', '#ff3c5a');
   }
 
-  onWave(n) { this.waveText.setText('WAVE ' + n); this.slam(this.waveText, false, () => this.gameScene.festejoRelease()); }   // Duki deja el festejo cuando el cartel pasa detrás
+  onWave(n) { this.waveText.setText('WAVE ' + n); this.slam(this.waveText, false, () => this.gameScene.festejoRelease()); }   // Duki deja el festejo mientras el cartel lo tapa
 
   // Carteles de la jugada (FINISH!, ¡PODER!...): arriba al centro, en blanco, con la misma animación que los puntos
   // (POPUP), detrás de los personajes y en px de pantalla (GameScene.textBack), así el zoom de la cámara lenta no los corta
@@ -356,12 +356,14 @@ export default class UIScene extends Phaser.Scene {
     f.setVisible(true).setAlpha(0).setScale(F.from);
     // entra acelerando (sin rebote: golpe seco) y pasa detrás de Duki enseguida
     this.tweens.add({ targets: f, alpha: 1, duration: F.inTime * 300 });
+    // con onBehind (WAVE N después del festejo) se queda delante más tiempo y avisa mientras tapa a Duki
+    const backAt = onBehind ? F.coverBackAt : F.backAt;
     this.tweens.add({
       targets: f, scale: 1, duration: F.inTime * 1000, ease: 'Cubic.in',
       onUpdate: (tw) => {
-        if (tw.data[0].progress < F.backAt) return;
-        layer(false);
-        if (onBehind) { const cb = onBehind; onBehind = null; cb(); }   // pasó detrás de Duki (una sola vez)
+        const p = tw.data[0].progress;
+        if (onBehind && p >= F.coverAt) { const cb = onBehind; onBehind = null; cb(); }   // lo tapa: cambia de pose (una sola vez)
+        if (p >= backAt) layer(false);
       },
       onComplete: () => {
         layer(false);

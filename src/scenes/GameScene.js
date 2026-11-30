@@ -916,7 +916,7 @@ export default class GameScene extends Phaser.Scene {
     };
     this.spawnTimer = Math.max(this.spawnTimer, fest ? fest + WAVE.afterFest : WAVE.rest);
     if (!fest) this.celebrateUntil = this.now() + WAVE.rest;
-    // el cartel WAVE N entra apenas la cámara empieza a alejarse del festejo (y al pasar detrás de Duki, él vuelve a
+    // el cartel WAVE N entra apenas la cámara empieza a alejarse del festejo (y mientras tapa a Duki, él vuelve a
     // la guardia: festejoRelease), así el cambio de pose y el cartel aprovechan ese movimiento
     if (fest) this.time.delayedCall(Math.max(0, this.festBackAt - this.now()) * 1000, show); else show();
   }

@@ -178,7 +178,8 @@ export function createBackground(scene) {
 
   if (DUST.enabled) createDust(scene);
 
-  // Zona de alcance en el piso
+  // Zona de alcance en el piso (BACKGROUND.rangeMarks)
+  if (!BACKGROUND.rangeMarks) return;
   const range = scene.add.graphics().setScrollFactor(1).setDepth(8);
   range.fillStyle(0xffffff, 0.035).fillRect(PLAYER_X - PLAYER.attackRange, FLOOR_Y - 14, PLAYER.attackRange * 2, 28);
   range.lineStyle(3, 0xffffff, 0.22);

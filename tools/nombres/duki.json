@@ -748,7 +748,7 @@
    "categoria": "Festejos",
    "accion": "festejo",
    "desde": 15,
-   "hasta": 136,
+   "hasta": 148,
    "cuadros": [
     15,
     16,
@@ -815,8 +815,18 @@
     132,
     133,
     135,
-    136
-   ]
+    136,
+    137,
+    139,
+    140,
+    141,
+    143,
+    144,
+    145,
+    148
+   ],
+   "fijo": true,
+   "nota": "hasta que termina de cruzar los brazos (148); el automático cortaba en 136, a mitad del cruce"
   },
   {
    "clave": "guardia-perfil_8aZLiklIrU",

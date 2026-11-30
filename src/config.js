@@ -15,6 +15,7 @@ export const PLAYER_X = W / 2;
 // Fondo: capas del PSD del usuario (tools/psd.mjs + tools/fondo.mjs → public/assets/fondos/<nombre>/)
 export const BACKGROUND = {
   name: 'bg_01',
+  rangeMarks: false,  // la zona de alcance en el piso (franja clara y corchetes en los bordes): apagada a pedido del usuario
   scale: 0.52,        // tamaño del arte en el juego (bg_01 es de 4000x2400, bg_01c.psd): la pared (283 px) mide en pantalla
   //                     lo mismo que la del primer fondo (182 px a 0.8). Más ancho que el anterior (3344): casi no hace falta espejar
   // el cielo va aparte, más abajo para que se vea la luna (está arriba a la izquierda del dibujo, casi en el borde):
@@ -89,7 +90,11 @@ export const TITLE_COLOR = 0xff2a2a;
 // curve: cuánto se estira el tramo lento (3 = cúbica)
 export const RAGE_TEXT = { size: 290, text: 'MODO DIABLO', color: '#ff5a36', time: 2.2, slow: 0.06, curve: 5, y: -60 };
 
-export const FIGHT_TEXT = { from: 7, inTime: 0.3, backAt: 0.3, shake: [150, 0.008], hold: 0.55, to: 6, outTime: 0.26, frontAt: 0.12 };       // agranda todos los textos (Bangers es angosta: al mismo tamaño se ve más chica)
+export const FIGHT_TEXT = { from: 7, inTime: 0.3, backAt: 0.3, shake: [150, 0.008], hold: 0.55, to: 6, outTime: 0.26, frontAt: 0.12,
+  // WAVE N después del festejo: el cartel, ya opaco y todavía enorme delante de Duki, lo tapa entero; ahí pasa de la
+  // pose del festejo a la guardia (coverAt, avance de la entrada) y recién después se va detrás de él (coverBackAt).
+  // Antes cambiaba en el mismo momento en que el cartel pasaba detrás y el cambio se veía
+  coverAt: 0.5, coverBackAt: 0.72 };       // agranda todos los textos (Bangers es angosta: al mismo tamaño se ve más chica)
 
 // Pivote en los pies (viene en meta.pivot del atlas; esto es por si falta)
 export const PIVOT_FALLBACK = { x: 0.3082, y: 0.9836 };
@@ -527,7 +532,7 @@ export const ENEMY_TYPES = {
   runner: { hp: [2, 2], speed: 580, attackTime: 0.32, color: 0xf6ae2d, scale: 0.92, score: 150, unlockKills: 5,  weight: 3 },
   feint:  { hp: [2, 3], speed: 340, attackTime: 0.36, color: 0xe86fd0, scale: 0.96, score: 200, unlockKills: 8,  weight: 2, intro: true, feints: [1, 2] },
   guard:  { hp: [3, 4], speed: 340, attackTime: 0.44, color: 0x3fa34d, scale: 1.05, score: 250, unlockKills: 14, weight: 2, intro: true, guard: true, guardHits: [2, 3],
-            sprite: ['policia'] },
+            sprite: ['policia'], rush: false },   // sin embestida: no tiene video de correr y al final trotaba a 1,9x
   thrower: { hp: [2, 2], speed: 300, attackTime: 0.42, color: 0xb5651d, scale: 0.98, score: 200, unlockKills: 20, weight: 1.5, intro: true, bottles: [2, 3] },
   jumper:  { hp: [2, 2], speed: 420, attackTime: 0.36, color: 0x29e7cd, scale: 0.9,  score: 200, unlockKills: 28, weight: 1.5, intro: true, jumps: true },
   // El agarrador entra en pinza con otro agarrador del lado contrario. Mientras camina los golpes comunes no lo
@@ -651,7 +656,9 @@ export const ENEMY_SPRITES = {
     walkSteps: Array(54).fill(19),
     runSpeed: 456,      // (no corre: la caminata a 1x, 19 px por cuadro)
     offsets: { walk: -12, run: -12, fly: -14 },
-    feet: { idle: 0, walk: -6, run: -6, attack: -10, hurt: 0, hurtLow: -1, fly: 0, block: 0 },
+    // medido de los cuadros (centro de lo que pisa en los 25 px de abajo): parado, cubriéndose y doblado las botas
+    // quedan ~38 px adelante del pivote (antes 0: la sombra quedaba atrás y se notaba al inclinarse)
+    feet: { idle: 38, walk: -6, run: -6, attack: 25, hurt: 38, hurtLow: 37, fly: 0, block: 38 },
     shadow: [169, 26],
     attackFrames: [31, 39],
     attackEarly: 55,
