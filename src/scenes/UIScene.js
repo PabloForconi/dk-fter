@@ -6,7 +6,9 @@ import { textStyle } from '../systems/Text.js';
 const TITLE = '#' + TITLE_COLOR.toString(16).padStart(6, '0');
 // En pantallas anchas (celulares) se deja más margen a los costados por el notch
 const SIDE = W > 1920 ? 120 : 40;
-const BAR_W = 520;
+const BAR_W = 520, BAR_H = 30;
+// barra de FLOW: base oscura y relleno del mismo alto (sin borde); el texto es oscuro sobre el relleno y claro sobre la base
+const FLOW_BASE = 0x1c1f2e, FLOW_FILL = 0xffd166, FLOW_FULL = 0xff1aa8, FLOW_TEXT_LIGHT = '#ffffff', FLOW_TEXT_DARK = '#24160a';
 const CINE_H = 170;   // alto de cada franja de cine en remates
 
 // HUD en su propia escena para que no le afecte el zoom ni el corrimiento de cámara.
@@ -28,12 +30,19 @@ export default class UIScene extends Phaser.Scene {
 
     this.hearts = this.add.graphics();
     this.scoreText = txt(W - SIDE, 30, '0', 52).setOrigin(1, 0);
-    this.bestText = txt(W - SIDE, 92, '', 26, '#aab0c8').setOrigin(1, 0);
+    this.bestText = txt(W - SIDE, 92, 'RÉCORD 0', 26, '#aab0c8').setOrigin(1, 0);
+    // el récord, debajo del puntaje con aire entre los dos (medido en las letras: las cajas de texto tienen aire)
+    this.bestText.setY(this.scoreText.y + this.inkRows(this.scoreText).bottom + 12 - this.inkRows(this.bestText).top);
 
     // Barra de poder arriba al centro
-    this.powerBg = this.add.rectangle(W / 2, 46, BAR_W + 10, 30, 0x0b0d14, 0.85).setStrokeStyle(3, 0x48506e);
-    this.powerFill = this.add.rectangle(W / 2 - BAR_W / 2, 46, BAR_W, 20, 0xffd166).setOrigin(0, 0.5).setScale(0, 1);
-    this.powerLabel = txt(W / 2, 46, 'FLOW', 20, '#ffffff', { strokeThickness: 5 }).setOrigin(0.5);
+    this.powerBg = this.add.rectangle(W / 2, 46, BAR_W, BAR_H, FLOW_BASE, 0.85);
+    this.powerFill = this.add.rectangle(W / 2 - BAR_W / 2, 46, BAR_W, BAR_H, FLOW_FILL).setOrigin(0, 0.5).setScale(0, 1);
+    // dos copias del texto, recortadas donde termina el relleno (updateFlowLabel): clara sobre la base, oscura encima
+    this.powerLabel = txt(W / 2, 46, 'SUPER FLOW', 22, FLOW_TEXT_LIGHT, { strokeThickness: 0 }).setOrigin(0.5);
+    this.powerLabelDark = txt(W / 2, 46, 'SUPER FLOW', 22, FLOW_TEXT_DARK, { strokeThickness: 0 }).setOrigin(0.5);
+    // centrado en la barra según las letras dibujadas (la caja del texto tiene más aire abajo: se veía bajo)
+    const ink = this.inkRows(this.powerLabel), dy = 46 - (this.powerLabel.y - this.powerLabel.displayHeight / 2 + (ink.top + ink.bottom) / 2);
+    for (const t of [this.powerLabel, this.powerLabelDark]) t.y += dy;
     this.powerHint = txt(W / 2, 92, '¡MANTENÉ APRETADOS LOS DOS LADOS!', 30, '#ffd166').setOrigin(0.5, 0).setVisible(false);
     this.tweens.add({ targets: this.powerHint, alpha: 0.4, duration: 300, yoyo: true, repeat: -1 });
 
@@ -96,7 +105,7 @@ export default class UIScene extends Phaser.Scene {
     // La interfaz de la partida va junta en un contenedor: en cámara lenta (remate o poder) se esconde con un fundido
     // y solo queda el cartel de la jugada (FINISH!...); vuelve al terminar (ver update)
     this.hud = this.add.container(0, 0, [this.hearts, this.scoreText, this.bestText, this.powerBg, this.powerFill,
-      this.powerLabel, this.powerHint, this.comboText, this.multText, this.hints, this.bossLabel, this.bossBg, this.bossFill,
+      this.powerLabel, this.powerLabelDark, this.powerHint, this.comboText, this.multText, this.hints, this.bossLabel, this.bossBg, this.bossFill,
       this.versionText, this.muteText]).setDepth(2);
 
     const handlers = {
@@ -133,12 +142,11 @@ export default class UIScene extends Phaser.Scene {
     this.tweens.add({ targets: this.powerFill, scaleX: p, duration: 150, ease: 'Quad.out' });
     const full = p >= 1;
     this.powerHint.setVisible(full);
-    this.powerFill.setFillStyle(full ? 0xff7aa8 : 0xffd166);
-    this.powerBg.setStrokeStyle(3, full ? 0xffd166 : 0x48506e);
+    this.powerFill.setFillStyle(full ? FLOW_FULL : FLOW_FILL);
   }
 
   onPowerReady() {
-    this.tweens.add({ targets: [this.powerBg, this.powerLabel], scale: 1.15, duration: 120, yoyo: true, repeat: 2 });
+    this.tweens.add({ targets: [this.powerLabel, this.powerLabelDark], scale: 1.2, duration: 120, yoyo: true, repeat: 2 });
   }
 
   onPowerBlast() {
@@ -200,6 +208,17 @@ export default class UIScene extends Phaser.Scene {
     this.tweens.add({ targets: f, alpha: 0, scale: 1.3, delay: 900, duration: 300, ease: 'Quad.in', onComplete: () => f.setVisible(false) });
   }
 
+  // Primera y última fila con letras dibujadas en el canvas de un texto (px desde arriba del texto, en pantalla)
+  inkRows(text) {
+    const c = text.canvas, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let top = -1, bottom = -1;
+    for (let y = 0; y < c.height; y++) {
+      for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 40) { if (top < 0) top = y; bottom = y; break; }
+    }
+    const k = text.displayHeight / c.height;
+    return top < 0 ? { top: 0, bottom: text.displayHeight } : { top: top * k, bottom: (bottom + 1) * k };
+  }
+
   onMuted(muted) {
     this.muteText.setText(muted ? 'SIN SONIDO (M)' : 'SONIDO (M)');
   }
@@ -229,6 +248,7 @@ export default class UIScene extends Phaser.Scene {
     this.overlay.setVisible(true).setAlpha(1);
     if (mode === 'ready') {
       this.dim.setFillStyle(0x000000, 1);
+      this.sub.setY(585);   // (el game over lo corre)
       this.title.setText('DUKO FIGHTER');
       this.divider.setVisible(true);
       this.sub.setText(
@@ -248,6 +268,11 @@ export default class UIScene extends Phaser.Scene {
       this.sub.setText(
         'PUNTAJE ' + h.score.toLocaleString('es-AR') + (h.newBest ? '  ·  ¡NUEVO RÉCORD!' : '') +
         '\nENEMIGOS ' + h.kills + '  ·  MEJOR COMBO ' + h.maxCombo);
+      // el puntaje, debajo de la raya a la misma distancia que GAME OVER queda arriba (medido en las letras dibujadas,
+      // no en la caja del texto, que tiene aire arriba y abajo)
+      const t = this.inkRows(this.title), s = this.inkRows(this.sub);
+      const gap = (this.divider.y - this.divider.height / 2) - (this.title.y - this.title.displayHeight * this.title.originY + t.bottom);
+      this.sub.setY(this.divider.y + this.divider.height / 2 + gap - s.top + this.sub.displayHeight * this.sub.originY);
       this.pcHint.setVisible(false);
       this.cta.setText('');
       this.time.delayedCall(800, () => { if (this.mode === 'over') this.cta.setText('TOCÁ PARA REINTENTAR'); });
@@ -323,7 +348,18 @@ export default class UIScene extends Phaser.Scene {
     }
   }
 
+  // El texto de la barra: la copia oscura se ve sobre el relleno y la clara sobre la base (cortadas donde termina)
+  updateFlowLabel() {
+    const edge = this.powerFill.x + BAR_W * this.powerFill.scaleX;
+    for (const [t, dark] of [[this.powerLabel, false], [this.powerLabelDark, true]]) {
+      const w = t.width, left = t.x - t.displayWidth * t.originX;
+      const cut = Phaser.Math.Clamp((edge - left) / t.scaleX, 0, w);
+      if (dark) t.setCrop(0, 0, cut, t.height); else t.setCrop(cut, 0, w - cut, t.height);
+    }
+  }
+
   update(time, delta) {
+    this.updateFlowLabel();
     // En cámara lenta la interfaz se va (rápido) y después vuelve (más despacio); también mientras Duki festeja (el zoom
     // del festejo: vuelve cuando la cámara se aleja) y al morir (no hace falta y molesta en la pantalla final; vuelve
     // al empezar otra partida)

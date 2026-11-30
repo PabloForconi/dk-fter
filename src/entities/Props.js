@@ -244,7 +244,16 @@ export class Bottle extends Prop {
     super.remove();
   }
 
-  get targetable() { return this.state === 'fly' && this.dist() <= BOTTLE.deflectRange; }
+  get targetable() { return this.state === 'fly' && this.claimDist == null && this.dist() <= BOTTLE.deflectRange; }
+
+  // velocidad de ida en este momento (sale fuerte y llega más lenta)
+  speedNow() {
+    const p = Phaser.Math.Clamp(1 - this.dist() / this.startDist, 0, 1);
+    return Phaser.Math.Linear(BOTTLE.speed[0], BOTTLE.speed[1], p);
+  }
+
+  // Duki ya tiró el jab para devolverla: sigue hasta la punta del puño (o se queda, si ya la pasó) y no le pega
+  claim(dist) { this.claimDist = Math.min(dist, this.dist()); }
 
   update(dt) {
     if (this.gone) return;
@@ -255,9 +264,11 @@ export class Bottle extends Prop {
       const v = Phaser.Math.Linear(BOTTLE.speed[0], BOTTLE.speed[1], p);
       // Giro hacia adelante: va hacia -side, así que gira para ese lado
       this.root.rotation -= BOTTLE.spin * (v / BOTTLE.speed[0]) * dt * this.side;
-      this.root.x -= this.side * v * dt;
+      this.root.x -= this.side * (this.claimDist == null ? v * dt : Math.min(v * dt, this.dist() - this.claimDist));
       this.root.y = this.baseY + p * BOTTLE.drop;
-      if (this.dist() <= BOTTLE.hitDist) this.scene.bottleHitsPlayer(this);
+      if (this.claimDist == null && this.dist() <= BOTTLE.hitDist) this.scene.bottleHitsPlayer(this);
+    } else if (this.holdFrame) {
+      this.holdFrame = false;   // el cuadro del golpe: se queda en el puño
     } else {
       // devuelta: también sale fuerte y llega más lenta; el giro va con lo recorrido (medio giro en todo el viaje)
       const p = Phaser.Math.Clamp((this.dist() - this.backFrom) / this.backTravel, 0, 1);
@@ -271,6 +282,8 @@ export class Bottle extends Prop {
 
   deflect() {
     this.state = 'back';
+    this.claimDist = null;
+    this.holdFrame = true;
     // de vuelta da medio giro nomás (BOTTLE.backTurns) hasta llegar al tirador
     const travel = Math.max(150, (this.from.alive ? this.from.dist() - 30 : W / 2) - this.dist());   // le pega a 30 px del centro del tirador
     this.backFrom = this.dist();

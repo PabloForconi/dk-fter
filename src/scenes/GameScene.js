@@ -112,9 +112,25 @@ export default class GameScene extends Phaser.Scene {
     return looks[i % looks.length];
   }
 
+  // Efectos sueltos (chispas, partículas, vidrios, destellos, carteles de puntos, corazón): se anotan para poder
+  // sacarlos al empezar otra partida (al morir quedan congelados en el aire; al reintentar terminaban de caer)
+  fxObj(o) {
+    this.fxObjects ??= new Set();
+    this.fxObjects.add(o);
+    o.once('destroy', () => this.fxObjects.delete(o));
+    return o;
+  }
+
+  clearFx() {
+    for (const tw of this.particleTweens ?? []) tw.stop();
+    this.particleTweens = [];
+    for (const o of [...(this.fxObjects ?? [])]) { this.tweens.killTweensOf(o); o.destroy(); }
+  }
+
   resetRun() {
     if (this.tweenBase !== undefined) this.tweens.timeScale = this.tweenBase;   // el frenado del game over
     this.tweenBase = undefined;
+    this.clearFx();
     for (const e of this.enemies) e.destroy();
     this.enemies = [];
     for (const p of this.props) p.remove();
@@ -158,6 +174,7 @@ export default class GameScene extends Phaser.Scene {
     this.opening = OPENING.enabled ? { step: 0, wait: OPENING.firstDelay } : null;   // los tres primeros zombies (updateOpening)
     this.alt = { punch: -1, kick: -1 };  // alternancia de variantes por tipo
     this.pending = null;      // golpe en vuelo: { target, strike, at, stepped }
+    this.bottleHit = null;    // jab en vuelo hacia una botella: { bottle, at }
     this.slowUntil = 0;       // cámara lenta de remate (dura toda la animación del remate)
     this.lastSlowAt = -99;    // última cámara lenta (remate o poder)
     this.powerCam = null;
@@ -224,10 +241,14 @@ export default class GameScene extends Phaser.Scene {
     // Botella viniendo de ese lado y ya al alcance del puño: se devuelve de jab (tiene prioridad, es lo que más urge)
     const bottle = this.props.find((p) => p.kind === 'bottle' && p.side === side && p.targetable);
     if (bottle) {
-      const st = STRIKES.jab;   // la botella se devuelve siempre de jab
-      this.player.strike(st, st.contactTime / rageMul);
+      // se devuelve siempre de jab, en su cuadro de contacto y en la punta del puño: el jab tarda lo que le falta a la
+      // botella para llegar a la punta (si ya la pasó, lo mínimo, y la botella espera ahí)
+      const st = STRIKES.jab, tipDist = st.reach;
+      const windup = Phaser.Math.Clamp((bottle.dist() - tipDist) / bottle.speedNow(), ...BOTTLE.deflectWindup) / rageMul;
+      bottle.claim(tipDist);
+      this.player.strike(st, windup);
       sound.swing(st.type);
-      this.deflectBottle(bottle);
+      this.bottleHit = { bottle, at: t + windup };
       return;
     }
 
@@ -430,7 +451,7 @@ export default class GameScene extends Phaser.Scene {
     this.finisherActive = false;
     sound.endSlowmo();
     sound.power();
-    const ring = this.add.circle(this.player.sprite.x, FLOOR_Y - 200, 60).setStrokeStyle(18, 0xffd166, 1).setDepth(12);
+    const ring = this.fxObj(this.add.circle(this.player.sprite.x, FLOOR_Y - 200, 60)).setStrokeStyle(18, 0xffd166, 1).setDepth(12);
     this.tweens.add({ targets: ring, scale: 14, alpha: 0, duration: 600, ease: 'Cubic.out', onComplete: () => ring.destroy() });
     this.cameras.main.shake(450, 0.02);
     this.announce(victims.length > 1 ? 'FLOW x' + victims.length + '!' : 'FLOW!', 72);
@@ -560,7 +581,7 @@ export default class GameScene extends Phaser.Scene {
       if (this.rage) this.rageUntil = Math.min(this.rageStart + RAGE.maxDuration, this.rageUntil + RAGE.extendPerKill);
       this.score += target.type.score * mult;
       this.enemies = this.enemies.filter((e) => e !== target);
-      this.time.delayedCall(order * 60, () => this.popup(target.x, hy - 120, '+' + target.type.score * mult, '#ffd166', 46));
+      this.time.delayedCall(order * 60, () => this.popup(target.x, hy - 120, '+' + target.type.score * mult, '#ffd166', 34));   // puntos: más chicos que los carteles (antes 46)
       this.onKill(target);
     } else if (target.type.boss) this.game.events.emit('boss', { hp: target.hp, max: target.maxHp });
     this.sparks(ex, ey, big || strike.type === 'kick' ? 0xffd166 : 0xffffff, strike.finisher ? 24 : big ? 18 : strike.type === 'kick' ? 14 : 8);
@@ -642,7 +663,7 @@ export default class GameScene extends Phaser.Scene {
       const v = Phaser.Math.Between(speed[0], speed[1]), vx = Math.cos(a) * v, vy = Math.sin(a) * v - 120;
       const s = scale * FX.scale * Phaser.Math.FloatBetween(0.7, 1.2);
       let spin = Phaser.Math.FloatBetween(-14, 14);
-      const img = this.add.image(x, y, 'fx', Phaser.Utils.Array.GetRandom(keys)).setDepth(12).setScale(s).setRotation(Math.random() * 6.3);
+      const img = this.fxObj(this.add.image(x, y, 'fx', Phaser.Utils.Array.GetRandom(keys))).setDepth(12).setScale(s).setRotation(Math.random() * 6.3);
       if (tint) img.setTint(tint);
       let px = x, py = y, pvx = vx, pvy = vy, last = 0;
       this.particleTween({
@@ -670,7 +691,7 @@ export default class GameScene extends Phaser.Scene {
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2 + Phaser.Math.FloatBetween(-0.4, 0.4);   // repartidas alrededor
       const d = Phaser.Math.Between(dist[0], dist[1]), s = scale * FX.scale * Phaser.Math.FloatBetween(0.7, 1.15);
-      const img = this.add.image(x, y, 'fx', Phaser.Utils.Array.GetRandom(keys)).setDepth(depth).setScale(s)
+      const img = this.fxObj(this.add.image(x, y, 'fx', Phaser.Utils.Array.GetRandom(keys))).setDepth(depth).setScale(s)
         .setRotation(Math.random() * Math.PI * 2);
       if (tint) img.setTint(tint);
       const tx = x + Math.cos(a) * d, ty = y + Math.sin(a) * d * (Math.sin(a) < 0 ? 1 + up : 1);
@@ -688,7 +709,7 @@ export default class GameScene extends Phaser.Scene {
   fx(x, y, key, { scale = 0.4, grow = 1.25, dur = 260, tint, spin = false, flip = false, alpha = 1, depth = 12, originY = 0.5, rot, popFrom = 0.4, popMs, fadeEase = 'Quad.in', turn } = {}) {
     if (!this.textures.exists('fx') || !this.textures.get('fx').has(key)) return null;
     scale *= FX.scale;
-    const img = this.add.image(x, y, 'fx', key).setOrigin(0.5, originY).setDepth(depth).setAlpha(alpha).setScale(scale * popFrom).setFlipX(flip);
+    const img = this.fxObj(this.add.image(x, y, 'fx', key)).setOrigin(0.5, originY).setDepth(depth).setAlpha(alpha).setScale(scale * popFrom).setFlipX(flip);
     if (rot != null) img.setRotation(rot);
     if (tint) img.setTint(tint);
     if (spin) img.setRotation(Math.random() * Math.PI * 2);
@@ -889,7 +910,7 @@ export default class GameScene extends Phaser.Scene {
   // sube y se desvanece. Sin texto
   heartPop() {
     const x = this.player.sprite.x, y = FLOOR_Y - 470 * PLAYER.scale;
-    const g = this.add.graphics({ x, y }).setDepth(15).setScale(0);
+    const g = this.fxObj(this.add.graphics({ x, y })).setDepth(15).setScale(0);
     g.fillStyle(0xff3c5a, 1);
     g.fillCircle(-14, -8, 17).fillCircle(14, -8, 17);
     g.fillTriangle(-30, -2, 30, -2, 0, 30);
@@ -1095,8 +1116,8 @@ export default class GameScene extends Phaser.Scene {
   // Se activa sola cuando te acosan: muchos enemigos en pantalla o varios cerca de los dos lados
   updateRage(t) {
     if (this.rage) {
-      // sin nadie cerca a quien pegarle, se termina
-      if (this.enemies.some((e) => e.alive && e.dist() < RAGE.emptyDist)) this.rageEmptySince = null;
+      // sin nadie cerca a quien pegarle (o con uno solo), se termina
+      if (this.enemies.filter((e) => e.alive && e.dist() < RAGE.emptyDist).length > RAGE.endWith) this.rageEmptySince = null;
       else this.rageEmptySince ??= t;
       if (t >= this.rageUntil || t - (this.rageEmptySince ?? t) >= RAGE.emptyTime) this.endRage(t);
       else if (t >= this.nextGhostAt) { this.player.ghost(); this.nextGhostAt = t + RAGE.ghostEvery; }
@@ -1341,6 +1362,12 @@ export default class GameScene extends Phaser.Scene {
     const t = this.now();
 
     if (this.pending && t >= this.pending.at) this.resolveHit();
+    // el jab llegó a la botella: rebota
+    if (this.bottleHit && t >= this.bottleHit.at) {
+      const b = this.bottleHit.bottle;
+      this.bottleHit = null;
+      if (b.alive && b.state === 'fly') this.deflectBottle(b);
+    }
     if (this.powerAt !== null && t >= this.powerAt) this.powerBlast();
     if (this.mode === 'intro' && t - this.introStart >= CAMERA.introTime) this.setMode('playing');
 
@@ -1455,11 +1482,11 @@ export default class GameScene extends Phaser.Scene {
 
   sparks(x, y, color, count) {
     const k = FX.scale;   // mismo tamaño general que los efectos de la hoja
-    const ring = this.add.circle(x, y, 20 * k).setStrokeStyle(2.5 * k, color, 0.9).setDepth(12);   // aro fino
+    const ring = this.fxObj(this.add.circle(x, y, 20 * k)).setStrokeStyle(2.5 * k, color, 0.9).setDepth(12);   // aro fino
     this.tweens.add({ targets: ring, scale: 3, alpha: 0, duration: 220, onComplete: () => ring.destroy() });
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2, d = Phaser.Math.Between(60, 150) * k;
-      const s = this.add.rectangle(x, y, Phaser.Math.Between(10, 22) * k, 5 * k, color).setDepth(12).setRotation(a);
+      const s = this.fxObj(this.add.rectangle(x, y, Phaser.Math.Between(10, 22) * k, 5 * k, color)).setDepth(12).setRotation(a);
       this.tweens.add({
         targets: s, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, alpha: 0, scaleX: 0.2,
         duration: Phaser.Math.Between(200, 320), ease: 'Cubic.out', onComplete: () => s.destroy(),
@@ -1479,7 +1506,7 @@ export default class GameScene extends Phaser.Scene {
     // si quedaría arriba de lo que muestra la cámara (zoom de la cámara lenta), se baja hasta que entre
     const view = this.cameras.main.worldView;
     if (view.height > 0) y = Math.max(y, view.y + size * 0.9);
-    const tx = this.add.text(x, y, text, textStyle(size, num ? POPUP.number : POPUP.text)).setOrigin(0.5).setDepth(15).setScale(0.6);
+    const tx = this.fxObj(this.add.text(x, y, text, textStyle(size, num ? POPUP.number : POPUP.text))).setOrigin(0.5).setDepth(15).setScale(0.6);
     this.tweens.add({ targets: tx, scale: 1, duration: 160, ease: 'Back.out' });
     this.tweens.add({ targets: tx, y: y - POPUP.rise, duration: POPUP.time * 1000, ease: 'Sine.out' });
     this.tweens.add({ targets: tx, alpha: 0, delay: (POPUP.time - POPUP.fade) * 1000, duration: POPUP.fade * 1000, onComplete: () => tx.destroy() });

@@ -231,6 +231,8 @@ export default class Enemy {
     this.t += dt;
     // locked: un golpe de Duki ya salió hacia él y todavía no llegó al frame de contacto
     if (frozen || this.locked) return;
+    // recibió un golpe: recién al terminar la pausa del impacto pasa a la animación de recibir golpe (takeHit)
+    if (this.hurtAnimPending) { this.hurtAnimPending = false; this.playAnim('hurt', this.spr?.hurtSpeed, true); }
     this.think(dt, stopDist, isFront);
     this.animate(dt);
     this.followShadow(dt);
@@ -404,7 +406,8 @@ export default class Enemy {
     const key = this.spr.anims[name], a = this.sprite.anims;
     if (!restart && a.currentAnim?.key === key && a.isPlaying) { a.timeScale = timeScale; return; }
     const prev = this.animName, prevFrame = (a.currentFrame?.index ?? 1) - 1;
-    this.sprite.play({ key, timeScale });
+    // (recibir golpe puede arrancar más adelante: spr.hurtFrom, ver ENEMY_SPRITES)
+    this.sprite.play({ key, timeScale, startFrame: name === 'hurt' ? this.spr.hurtFrom ?? 0 : 0 });
     this.animName = name;
     // cada animación en su lugar respecto de la espera; si viene de caminar o correr, aparece donde coincide su
     // silueta con la anterior (ver blend en config.js): en vez de deslizar el dibujo (patinaba mientras toma
@@ -570,7 +573,12 @@ export default class Enemy {
     this.resetPose();
     this.land();
     this.setLean(-12);
-    this.playAnim('hurt', this.spr?.hurtSpeed, true);
+    // La animación de recibir golpe arranca con la cabeza ya echada para atrás (el video empieza después del
+    // impacto): si se pone ya, en el cuadro del contacto el puño queda en el aire. Durante la pausa del impacto
+    // (hitstop) queda congelado en la pose que tenía, con el puño en la cara, y recién después la cabeza sale
+    // despedida (update). Sin arte, enseguida
+    if (this.sprite) this.hurtAnimPending = true;
+    else this.playAnim('hurt', this.spr?.hurtSpeed, true);
     if (knockback > 0) this.pushBack(knockback, 120);
     return false;
   }

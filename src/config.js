@@ -202,7 +202,9 @@ export const RAGE = {
   duration: 4,           // segundos
   extendPerKill: 0.25,   // cada muerte durante la furia la estira
   maxDuration: 6,
-  // sin enemigos a menos de emptyDist durante emptyTime s, se termina (no queda furioso sin nadie a quien pegarle)
+  // con endWith enemigos o menos a menos de emptyDist durante emptyTime s, se termina (no queda furioso sin nadie,
+  // o casi nadie, a quien pegarle)
+  endWith: 1,
   emptyDist: 900,
   emptyTime: 0.5,
   cooldown: 12,          // segundos desde que termina hasta que se puede volver a activar
@@ -297,9 +299,13 @@ export const BOTTLE = {
   spin: 22,              // rad/s al salir
   backSpeed: [1600, 1100],   // devuelta: más rápido, derecha y con medio giro nomás hasta el tirador (backTurns)
   backTurns: 0.5,
-  drop: 70,              // cuánto baja en todo el viaje (de la mano del tirador al pecho de Duki)
+  drop: 35,              // cuánto baja en todo el viaje (de la mano del tirador hasta la altura del puño de Duki)
   throwFrom: 120,        // sale de la mano, esto por delante del tirador
-  deflectRange: 215,     // se devuelve de jab, solo cuando llega al alcance del puño (~0,19 s): antes es golpe al aire, después te pega
+  // se devuelve de jab, desde que está a deflectRange (antes es golpe al aire) hasta que te pega. El rebote es en el
+  // cuadro de contacto del jab y en la punta del puño: al tocar, el jab se ajusta (entre deflectWindup s) para que se
+  // crucen; si tocás tarde (ya pasó la punta), la botella se queda donde está hasta que llega el puño
+  deflectRange: 255,
+  deflectWindup: [0.03, 0.09],
   hitDist: 80,           // a esta distancia te pega
   size: 88,              // alto de la botella en pantalla (px)
   damage: 3,
@@ -515,6 +521,9 @@ export const ENEMY_SPRITES = {
     walkSteps: [0, 0, 0, 3, 4, 5, 5, 5, 5, 5, 3, 2, 5, 5, 4, 5, 5, 5, 4, 6, 5, 6, 6, 6, 6, 6, 5, 6, 6, 4, 4, 4],
     runSpeed: 1000,
     offsets: { walk: -12, run: -22, fly: -8 },
+    // recibir golpe: en los dos primeros cuadros la cabeza ya está muy atrás y en el tercero vuelve adelante (el
+    // video arranca después del impacto): arranca en el tercero, así la cabeza va para atrás una sola vez
+    hurtFrom: 2,
     feet: { idle: -14, walk: -25, run: -33, attack: -14, hurt: -88, fly: -14 },
     shadow: [143, 26],
     attackFrames: [16, 24],
