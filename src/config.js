@@ -93,7 +93,11 @@ export const COMBO = {
   stepSpeed: 1700,       // px/s del paso
   enemySlack: 30,        // lo que el enemigo puede acercarse solo para que el golpe calce justo
   maxPushBack: 60,       // si está demasiado cerca para ese golpe, se lo corre hacia atrás hasta esto
-  kickBeyond: 100,       // la patada común puede empujar hasta esto más allá del alcance (después vuelve caminando)
+  kickBeyond: 100,
+  // movimientos largos (commit en STRIKES: patada voladora, giratoria, patada alta, lateral larga, uppercut, volado)
+  // no se cortan con el toque siguiente: el toque queda guardado (solo uno, el último) y sale cuando el movimiento
+  // completó esta parte de su recuperación (después del contacto)
+  commitTail: 0.75,       // la patada común puede empujar hasta esto más allá del alcance (después vuelve caminando)
   sweepExtra: 220,       // la patada giratoria también vuela a los que estén hasta esta distancia detrás del primero
   // Remates en cámara lenta solo a veces (si no, cortan mucho el ritmo). El resto sale a velocidad normal.
   slowChance: 0.3,       // probabilidad de cámara lenta en un remate...
@@ -123,20 +127,20 @@ export const STRIKES = {
   cross:   { key: 'cross',   type: 'punch', contactTime: 0.07, recoverSpeed: 1.4, damage: 1, knockback: 60 },
   kick1:   { key: 'kick1',   type: 'kick',  contactTime: 0.09, recoverSpeed: 1.6, damage: 1, knockback: 160 },   // las patadas comunes pegan como la piña: la diferencia es el empujón
   kick2:   { key: 'kick2',   type: 'kick',  contactTime: 0.09, recoverSpeed: 1.6, damage: 1, knockback: 200 },
-  upper1:  { key: 'upper1',  type: 'punch', finisher: true, speed: 1.3, damage: 99, knockback: 300 },
-  kickfin: { key: 'kickfin', type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 380, sweep: true },
+  upper1:  { key: 'upper1',  type: 'punch', finisher: true, commit: true, speed: 1.3, damage: 99, knockback: 300 },
+  kickfin: { key: 'kickfin', type: 'kick',  finisher: true, commit: true, speed: 1.3, damage: 99, knockback: 380, sweep: true },
   // Animaciones nuevas (videos de Magnific): ver ACCIONES más abajo para cuándo sale cada una
   // uno-dos con paso: jab y directo en una animación, dos impactos (contactFrame y contactFrame2, medidos al cargar)
   uno_dos:        { key: 'uno_dos',        type: 'punch', contactTime: 0.08, recoverSpeed: 1.3, damage: 1, knockback: 30, hits: 2, knockback2: 80 },
   pina_baja:      { key: 'pina_baja',      type: 'punch', contactTime: 0.1,  recoverSpeed: 1.5, damage: 1, knockback: 70, step: 210 },   // se tira adelante: paso largo (al de la guardia lo empujan sus bloqueos)
   frontal_arriba: { key: 'frontal_arriba', type: 'kick',  contactTime: 0.16, recoverSpeed: 1.1, damage: 2, knockback: 100 },   // más lenta: que se vea la patada (el saltarín queda enganchado en el aire mientras)
-  volado:         { key: 'volado',         type: 'punch', finisher: true, speed: 1.3, damage: 99, knockback: 300 },
+  volado:         { key: 'volado',         type: 'punch', finisher: true, commit: true, speed: 1.3, damage: 99, knockback: 300 },
   backfist:       { key: 'backfist',       type: 'punch', finisher: true, speed: 1.3, damage: 99, knockback: 300, step: 120 },   // gira y se mete: paso más largo (pega corto)
-  patada_alta:    { key: 'patada_alta',    type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 340 },
-  lateral_larga:  { key: 'lateral_larga',  type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 340 },
+  patada_alta:    { key: 'patada_alta',    type: 'kick',  finisher: true, commit: true, speed: 1.3, damage: 99, knockback: 340 },
+  lateral_larga:  { key: 'lateral_larga',  type: 'kick',  finisher: true, commit: true, speed: 1.3, damage: 99, knockback: 340 },
   // minWindup: nunca llega al contacto en menos de esto (s), ni de remate rápido, ni contra el saltarín, ni en el
   // modo diablo: acelerada se veía mal (el salto natural tarda 0,54 s hasta el pie; así va como mucho a 1,55x)
-  voladora:       { key: 'voladora',       type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 420, heavyRecover: 0.8, minWindup: 0.35 },   // la caída del salto, más lenta
+  voladora:       { key: 'voladora',       type: 'kick',  finisher: true, commit: true, speed: 1.3, damage: 99, knockback: 420, heavyRecover: 0.8, minWindup: 0.35 },   // la caída del salto, más lenta
   // el impacto en lo más alto del giro (cuadro 18), no cuando cae con la pierna más estirada (26, lo que mediría solo)
   giratoria_aire: { key: 'giratoria_aire', type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 380, sweep: true, contactFrame: 18 },
   // rodillazo al zafar del agarre: a velocidad que se vea (antes llegaba en 0,1 s, 6 veces acelerado) y mientras dura

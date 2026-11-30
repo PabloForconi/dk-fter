@@ -153,6 +153,8 @@ export default class GameScene extends Phaser.Scene {
     this.celebrateUntil = 0;
     this.festejoUntil = 0;    // mientras Duki festeja no se puede cortar (ni tocar ni poder) y no le pegan
     this.escapeUntil = 0;     // rodillazo al zafar del agarre: mientras dura los toques no hacen nada
+    this.commitUntil = 0;     // movimiento largo en curso: el toque se guarda (bufferedSide) y sale al terminar
+    this.bufferedSide = null;
     this.festCam = null;     // zoom a Duki mientras festeja
     this.lastKillAt = { [-1]: -99, [1]: -99 };   // última muerte de cada lado (respiro para no pegarle al fan)
     this.curStreak = 0;
@@ -216,6 +218,8 @@ export default class GameScene extends Phaser.Scene {
     if (this.finisherActive) return;
     // Festejando no se corta, ni el rodillazo de zafar del agarre
     if (t < this.festejoUntil || t < this.escapeUntil) return;
+    // Movimiento largo en curso (commit): no se corta; el toque queda guardado y sale cuando termina (update)
+    if (t < this.commitUntil && !this.grab) { this.bufferedSide = side; return; }
     // Trastabillando (por errar seguido) no se puede pegar
     if (t < this.stumbleUntil) return;
     // Agarrado: cada toque (de cualquier lado) suma para zafar
@@ -360,6 +364,11 @@ export default class GameScene extends Phaser.Scene {
     sound.swing(strike.type);
     if (!air) target.locked = true;
     this.pending = { target, strike, at: t + windup, stepped: step > 1, perfect };
+    // movimiento largo a velocidad normal: no se corta hasta haber completado buena parte de la recuperación
+    if (strike.commit && !strike.slow) {
+      const after = Math.max(0, (strike.frameCount ?? 0) - (strike.contactFrame ?? 0)) / (ANIM_FPS * (strike.recoverSpeed || 1));
+      this.commitUntil = t + windup + after * COMBO.commitTail;
+    }
 
     if (strike.slow) {
       // El remate se ve completo; mientras dura, el mundo va lento y no te pueden pegar
@@ -1087,6 +1096,8 @@ export default class GameScene extends Phaser.Scene {
     this.combo = 0;
     this.chainLast = -99;
     const anim = side ? ACCIONES.hurt[donde ?? (Math.random() < 0.5 ? 'cara' : 'cuerpo')] : null;
+    this.commitUntil = 0;   // le pegaron: se corta el movimiento largo y el toque guardado
+    this.bufferedSide = null;
     if (this.pending) this.flushPending();
     this.player.hurt(PLAYER.invulnAfterHit, anim, side);   // parpadea mientras es invulnerable
     this.cameras.main.shake(CAMERA.hurtShakeTime * 1000, CAMERA.hurtShake);
@@ -1406,6 +1417,12 @@ export default class GameScene extends Phaser.Scene {
     const t = this.now();
 
     if (this.pending && t >= this.pending.at) this.resolveHit();
+    // terminó el movimiento largo: sale el toque que quedó guardado
+    if (this.bufferedSide != null && t >= this.commitUntil) {
+      const side = this.bufferedSide;
+      this.bufferedSide = null;
+      if (this.mode === 'playing') this.onInput(side);
+    }
     // el jab llegó a la botella: rebota
     if (this.bottleHit && t >= this.bottleHit.at) {
       const b = this.bottleHit.bottle;
