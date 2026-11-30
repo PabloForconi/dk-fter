@@ -106,7 +106,9 @@ export const COMBO = {
 export const HEAVY = {
   every: 4,
   contactTime: { punch: 0.12, kick: 0.15 },   // un poco más que los golpes comunes: son movimientos largos
-  recoverSpeed: 1.6,
+  // ...pero nunca más rápido que maxSpeed veces el video (el uppercut iba 5x y el volado 8x: casi no se veían)
+  maxSpeed: 2.4,
+  recoverSpeed: 1.3,
   damage: { punch: 2, kick: 3 },
 };
 
@@ -137,7 +139,9 @@ export const STRIKES = {
   voladora:       { key: 'voladora',       type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 420, heavyRecover: 0.8, minWindup: 0.35 },   // la caída del salto, más lenta
   // el impacto en lo más alto del giro (cuadro 18), no cuando cae con la pierna más estirada (26, lo que mediría solo)
   giratoria_aire: { key: 'giratoria_aire', type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 380, sweep: true, contactFrame: 18 },
-  rodillazo:      { key: 'rodillazo',      type: 'kick',  contactTime: 0.1,  recoverSpeed: 1.4, damage: 2, knockback: 120 },
+  // rodillazo al zafar del agarre: a velocidad que se vea (antes llegaba en 0,1 s, 6 veces acelerado) y mientras dura
+  // (hasta el último cuadro) los toques no hacen nada, así no lo corta el machaque de zafar
+  rodillazo:      { key: 'rodillazo',      type: 'kick',  contactTime: 0.28, recoverSpeed: 1.2, damage: 2, knockback: 220 },
 };
 export const CHAINS = {
   punch: ['jab', 'cross'],
@@ -376,7 +380,7 @@ export const SELFIE = {
 
 // Jefe cada 'every' muertes (más vida cada vez). Mientras está, aparecen menos enemigos.
 export const BOSS = {
-  every: 50,
+  everyWaves: 2,         // entra al empezar cada tantas oleadas (la 3, la 5...), solo, después del festejo
   hpPerBoss: 10,
   // Entra solo (con la pantalla vacía) y pelea mano a mano hasta perder parte de la vida; recién ahí
   // se suman enemigos de a uno, cada vez más seguido a medida que pierde vida
@@ -387,7 +391,8 @@ export const BOSS = {
   armorHits: 3,          // mientras pega, recién lo interrumpe este número de golpes comunes (los pesados, siempre)
 };
 
-// Oleadas: cada 'every' muertes cartel y cambio de color del fondo (hora del día)
+// Oleadas: cada una trae 'every' enemigos (el jefe no cuenta); al morir el último termina con el festejo, el cartel y
+// cambio de color del fondo (hora del día)
 export const WAVE = {
   every: 25,
   rest: 2.5,             // segundos de respiro sin apariciones al empezar cada oleada (y al derrotar al jefe)
@@ -449,7 +454,7 @@ export const ENEMY_TYPES = {
   grabber: { hp: [4, 5], speed: 280, attackTime: 0.5,  color: 0x7d8597, scale: 1.15, score: 300, unlockKills: 36, weight: 1.3, intro: true, grab: true, armor: true, armorHits: 2, walkArmor: true },
   tough:  { hp: [5, 6], speed: 230, attackTime: 0.46, color: 0x8e6bd1, scale: 1.12, score: 300, unlockKills: 42, weight: 2 },
   brute:  { hp: [8, 9], speed: 200, attackTime: 0.5,  color: 0x2e86ab, scale: 1.25, score: 500, unlockKills: 55, weight: 1.5 },
-  // El jefe no sale al azar (unlockKills Infinity): aparece cada BOSS.every muertes
+  // El jefe no sale al azar (unlockKills Infinity): aparece al empezar cada BOSS.everyWaves oleadas
   boss:    { hp: [40, 40], speed: 170, attackTime: 0.5, color: 0xb3001b, scale: 1.45, score: 3000, unlockKills: Infinity, weight: 0,
              guard: true, guardHits: [3, 3], guardOpen: 0.8, feints: [1, 2], armor: true, boss: true },
 };
@@ -501,7 +506,7 @@ export const ENEMY_SPRITES = {
           32, 32, 28, 28, 20, 20, 20, 20, 8, 8, 4, 4, 4, 4, 32, 32, 28, 28, 28, 28, 24],
       },
     },
-    hurtSpeed: 2,       // recibir golpe, acelerado (el aturdimiento dura ENEMY.hurtTime)
+    hurtSpeed: 1.3,     // recibir golpe, un poco acelerado (a 2 se sentía muy rápido); mientras se ve no camina
     // Al morir: en el video sale volando y nunca cae (desde el cuadro 10 queda acostado 140-185 px sobre el piso).
     // En el juego la caída termina en landFrame, con el cuerpo bajado 'ground' px para que quede tirado en el
     // piso; ahí la animación se queda quieta y se desvanece
@@ -539,7 +544,7 @@ export const ENEMY_SPRITES = {
         walk: [16, 16, 14, 14, 10, 8, 6, 8, 8, 8, 10, 10, 12, 14, 16, 16, 14, 12, 12, 10, 8, 6, 6, 4, 4, 10, 14, 16, 16, 18, 20, 18],
       },
     },
-    hurtSpeed: 2,
+    hurtSpeed: 1.3,
     fly: { landFrame: 13, ground: 107 },
   },
 };

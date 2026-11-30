@@ -201,6 +201,8 @@ export default class Enemy {
   walk(dt, stopDist, rush) {
     const d = this.dist();
     this.moving = false;
+    // todavía se ve la animación de recibir golpe: no camina (patinaba); dice que ya llegó para que pueda contraatacar
+    if (this.sprite && this.animName === 'hurt' && this.sprite.anims.isPlaying) return d <= stopDist + 0.5;
     if (d <= stopDist + 0.5) {
       this.body.y = 0;
       this.arm.rotation = GUARD_ARM + Math.sin(this.t * 4) * 0.08;
@@ -475,7 +477,8 @@ export default class Enemy {
   startJump() {
     this.jumpsLeft--;
     this.state = 'jump';
-    this.jumpScale = 1;
+    this.jumpScale = this.nextJumpScale ?? 1;   // si ya le tiraron la patada voladora antes de saltar
+    this.nextJumpScale = null;
     this.timer = 0;
     this.switched = false;
     this.jumpFrom = this.root.x;
