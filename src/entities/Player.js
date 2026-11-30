@@ -133,11 +133,13 @@ export default class Player {
 
   // Perdió la última vida: el golpe recibido sigue hasta el cuadro de la cara de dolor (ACCIONES.hurtPain) y se
   // queda ahí congelado. Si no fue un golpe recibido (le pegó a un fan), se queda en lo que estaba haciendo.
+  // Devuelve { anims, from, to } para que GameScene lleve los cuadros al ritmo de la cámara lenta (o null).
   pain() {
-    const a = this.sprite.anims, idx = ACCIONES.hurtPain?.[a.currentAnim?.key], frame = a.currentAnim?.frames[idx];
-    if (!frame) return;
-    if (a.currentFrame.index - 1 >= idx) a.pause(frame);
-    else a.stopOnFrame(frame);
+    const a = this.sprite.anims, idx = ACCIONES.hurtPain?.[a.currentAnim?.key];
+    if (!a.currentAnim?.frames[idx]) return null;
+    const from = a.currentFrame.index - 1;
+    a.pause();
+    return { anims: a, from: Math.min(from, idx), to: idx };
   }
 
   reset() {

@@ -38,7 +38,9 @@ export const BACKGROUND = {
   // reflectores: giran lento y al azar desde la punta fina (pivot, px del PSD), cada uno por su cuenta
   // hasta 'amp' grados para cada lado del dibujo, tardando entre time[0] y time[1] s en cada vaivén
   // (las luces son las del fondo anterior, agrandadas y puestas sobre el techo del edificio de al lado del obelisco)
-  sway: { layers: { luz_1: [2440, 675], luz_2: [2449, 670] }, amp: 14, time: [2.5, 5.5] },
+  // blend/alpha: el haz se suma a lo de atrás (modo de fusión ADD, como luz: más brillante en el centro y el cielo se
+  // ve a través) con algo de transparencia. En WebGL no cuesta nada extra
+  sway: { layers: { luz_1: [2440, 675], luz_2: [2449, 670] }, amp: 14, time: [2.5, 5.5], blend: 'ADD', alpha: 0.55 },
 };
 
 // Textos: Bangers (va incluida en el juego, BootScene la carga antes de crear cualquier texto)
@@ -46,7 +48,11 @@ export const FONT = 'Bangers, "Arial Black", Impact, sans-serif';
 export const TEXT_STROKE = false;    // borde oscuro alrededor de las letras
 export const TEXT_SCALE = 1.3;
 // color del título, FIGHT! y GAME OVER (y de la raya debajo del título)
-export const TITLE_COLOR = 0xff2a2a;       // agranda todos los textos (Bangers es angosta: al mismo tamaño se ve más chica)
+export const TITLE_COLOR = 0xff2a2a;
+// Cartel FIGHT! al empezar: entra desde muy grande acelerando y pasa detrás de Duki enseguida (backAt: fracción de
+// la entrada), golpea seco (temblor y el sonido), se queda 'hold' s y vuelve hacia la cámara rápido, pasando
+// delante de Duki apenas arranca (frontAt) y desvaneciéndose al final. Tiempos en s
+export const FIGHT_TEXT = { from: 7, inTime: 0.3, backAt: 0.3, shake: [150, 0.008], hold: 0.55, to: 6, outTime: 0.26, frontAt: 0.12 };       // agranda todos los textos (Bangers es angosta: al mismo tamaño se ve más chica)
 
 // Pivote en los pies (viene en meta.pivot del atlas; esto es por si falta)
 export const PIVOT_FALLBACK = { x: 0.3082, y: 0.9836 };
@@ -62,6 +68,10 @@ export const PLAYER = {
   // al perder la última vida todo se va frenando (de velocidad normal a quieto, curva suave) en estos segundos;
   // recién ahí sale el cartel de GAME OVER
   deathSlow: 1.6,
+  // la cámara lenta arranca de golpe en el último golpe a esta velocidad (si no hay cuadro de dolor que sincronizar)
+  // y frena hasta 0; con golpe recibido, la velocidad inicial se calcula para que Duki llegue a su cuadro de dolor
+  // justo cuando todo queda quieto
+  deathStart: 0.4,
   blink: false,          // parpadeo con transparencia durante la invulnerabilidad (apagado a pedido del usuario)
   blinkPeriod: 0.09,     // duración de cada parpadeo (prendido + apagado)
   // attackRange (alcance máximo, px desde el centro) se calcula al cargar: patada más larga + paso + medio enemigo.
@@ -83,6 +93,7 @@ export const COMBO = {
   stepSpeed: 1700,       // px/s del paso
   enemySlack: 30,        // lo que el enemigo puede acercarse solo para que el golpe calce justo
   maxPushBack: 60,       // si está demasiado cerca para ese golpe, se lo corre hacia atrás hasta esto
+  kickBeyond: 100,       // la patada común puede empujar hasta esto más allá del alcance (después vuelve caminando)
   sweepExtra: 220,       // la patada giratoria también vuela a los que estén hasta esta distancia detrás del primero
   // Remates en cámara lenta solo a veces (si no, cortan mucho el ritmo). El resto sale a velocidad normal.
   slowChance: 0.3,       // probabilidad de cámara lenta en un remate...
@@ -108,8 +119,8 @@ export const HEAVY = {
 export const STRIKES = {
   jab:     { key: 'jab',     type: 'punch', contactTime: 0.07, recoverSpeed: 1.4, damage: 1, knockback: 40 },
   cross:   { key: 'cross',   type: 'punch', contactTime: 0.07, recoverSpeed: 1.4, damage: 1, knockback: 60 },
-  kick1:   { key: 'kick1',   type: 'kick',  contactTime: 0.09, recoverSpeed: 1.6, damage: 2, knockback: 90 },
-  kick2:   { key: 'kick2',   type: 'kick',  contactTime: 0.09, recoverSpeed: 1.6, damage: 2, knockback: 110 },
+  kick1:   { key: 'kick1',   type: 'kick',  contactTime: 0.09, recoverSpeed: 1.6, damage: 1, knockback: 160 },   // las patadas comunes pegan como la piña: la diferencia es el empujón
+  kick2:   { key: 'kick2',   type: 'kick',  contactTime: 0.09, recoverSpeed: 1.6, damage: 1, knockback: 200 },
   upper1:  { key: 'upper1',  type: 'punch', finisher: true, speed: 1.3, damage: 99, knockback: 300 },
   kickfin: { key: 'kickfin', type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 380, sweep: true },
   // Animaciones nuevas (videos de Magnific): ver ACCIONES más abajo para cuándo sale cada una
@@ -121,7 +132,9 @@ export const STRIKES = {
   backfist:       { key: 'backfist',       type: 'punch', finisher: true, speed: 1.3, damage: 99, knockback: 300, step: 120 },   // gira y se mete: paso más largo (pega corto)
   patada_alta:    { key: 'patada_alta',    type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 340 },
   lateral_larga:  { key: 'lateral_larga',  type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 340 },
-  voladora:       { key: 'voladora',       type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 420, heavyRecover: 0.8 },   // la caída del salto, más lenta
+  // minWindup: nunca llega al contacto en menos de esto (s), ni de remate rápido, ni contra el saltarín, ni en el
+  // modo diablo: acelerada se veía mal (el salto natural tarda 0,54 s hasta el pie; así va como mucho a 1,55x)
+  voladora:       { key: 'voladora',       type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 420, heavyRecover: 0.8, minWindup: 0.35 },   // la caída del salto, más lenta
   // el impacto en lo más alto del giro (cuadro 18), no cuando cae con la pierna más estirada (26, lo que mediría solo)
   giratoria_aire: { key: 'giratoria_aire', type: 'kick',  finisher: true, speed: 1.3, damage: 99, knockback: 380, sweep: true, contactFrame: 18 },
   rodillazo:      { key: 'rodillazo',      type: 'kick',  contactTime: 0.1,  recoverSpeed: 1.4, damage: 2, knockback: 120 },
@@ -184,7 +197,7 @@ export const RAGE = {
   // closeRows de cada fila (separados ENEMY.spacing). Antes era una distancia fija (340) y con los zombies con
   // dibujo, que frenan más lejos, contaba solo el primero de cada lado y casi nunca se activaba.
   closeRows: 4,
-  closeTotal: 7,
+  closeTotal: 5,
   surroundTime: 0.4,
   duration: 4,           // segundos
   extendPerKill: 0.25,   // cada muerte durante la furia la estira
@@ -278,10 +291,13 @@ export const GRAB = {
 
 // Botellas del tirador: tocás su lado cuando viene y la devolvés (le pega a él)
 export const BOTTLE = {
-  speed: 720,            // casi en línea recta hacia Duki, girando hacia adelante
-  backSpeed: 1000,       // devuelta: un poco más rápido, derecha y con un solo giro completo hasta el tirador
+  // Como algo que se lanza, sale con más fuerza de la que llega: la velocidad va de [salida, llegada] según el tramo
+  // recorrido, y el giro se frena con ella (spin es el de la salida, en rad/s)
+  speed: [900, 560],     // casi en línea recta hacia Duki, girando hacia adelante
+  spin: 22,              // rad/s al salir
+  backSpeed: [1600, 1100],   // devuelta: más rápido, derecha y con medio giro nomás hasta el tirador (backTurns)
+  backTurns: 0.5,
   drop: 70,              // cuánto baja en todo el viaje (de la mano del tirador al pecho de Duki)
-  spin: 16,              // rad/s de ida
   throwFrom: 120,        // sale de la mano, esto por delante del tirador
   deflectRange: 215,     // se devuelve de jab, solo cuando llega al alcance del puño (~0,19 s): antes es golpe al aire, después te pega
   hitDist: 80,           // a esta distancia te pega
@@ -416,7 +432,7 @@ export const ENEMY_TYPES = {
             approach: { walk: 0.5, run: 0.25, walkRun: 0.25 }, runSpeed: 750, runFrom: 800,
             // los primeros 2 o 3 de la partida vienen caminando (para aprender); después salen de una bolsa
             // (approachBag): cada tres, uno de cada forma en orden mezclado, así la variedad aparece enseguida
-            firstWalkers: [2, 3], approachBag: ['walk', 'run', 'walkRun'] },
+            firstWalkers: [3, 3], approachBag: ['walk', 'run', 'walkRun'] },
   runner: { hp: [2, 2], speed: 580, attackTime: 0.32, color: 0xf6ae2d, scale: 0.92, score: 150, unlockKills: 5,  weight: 3 },
   feint:  { hp: [2, 3], speed: 340, attackTime: 0.36, color: 0xe86fd0, scale: 0.96, score: 200, unlockKills: 8,  weight: 2, intro: true, feints: [1, 2] },
   guard:  { hp: [3, 4], speed: 260, attackTime: 0.44, color: 0x3fa34d, scale: 1.05, score: 250, unlockKills: 14, weight: 2, intro: true, guard: true, guardHits: [2, 3] },
@@ -538,6 +554,11 @@ export const FAN_SPRITES = {
 };
 
 // La dificultad sube con la cantidad de enemigos derrotados.
+// Arranque de la partida (para aprender sin que se amontonen): entra un zombie caminando; cuando va por la mitad
+// del camino (halfway, fracción del recorrido hasta donde pega), entra otro caminando del otro lado; recién cuando
+// matás al primero entra el tercero, también caminando. Desde el cuarto sigue la aparición normal
+export const OPENING = { enabled: true, halfway: 0.5, firstDelay: 0.8 };
+
 export const DIFFICULTY = {
   spawnIntervalStart: 1.3,   // segundos entre apariciones al empezar
   spawnIntervalMin: 0.38,
@@ -554,8 +575,12 @@ export const DIFFICULTY = {
 
 export const SCORE = {
   hit: 10,
-  comboStep: 10,     // cada 10 golpes de combo sube el multiplicador
+  // Multiplicador de puntos por combo: apagado y sin mostrarse (pedido del usuario, hasta pensarlo bien). Con
+  // multiplier: true, cada comboStep golpes de combo sube 1 (hasta maxMult) y se muestra debajo del combo
+  multiplier: false,
+  comboStep: 10,
   maxMult: 8,
+  comboTimeout: 3,   // el combo se corta si pasan estos segundos sin conectar un golpe (también al errar o recibir uno)
   bestKey: 'dkfter.best',
 };
 

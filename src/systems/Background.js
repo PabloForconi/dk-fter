@@ -92,7 +92,8 @@ export function createBackground(scene) {
     if (pivot) {
       // reflector: una sola copia (las espejadas quedarían flotando sin el edificio), girando desde la punta fina
       const img = scene.add.image(left + pivot[0] * s, top + pivot[1] * s, key)
-        .setOrigin((pivot[0] - c.x) / c.w, (pivot[1] - c.y) / c.h).setScale(s).setScrollFactor(sf).setDepth(depth);
+        .setOrigin((pivot[0] - c.x) / c.w, (pivot[1] - c.y) / c.h).setScale(s).setScrollFactor(sf).setDepth(depth)
+        .setBlendMode(Phaser.BlendModes[BACKGROUND.sway.blend] ?? Phaser.BlendModes.NORMAL).setAlpha(BACKGROUND.sway.alpha ?? 1);
       sweep(scene, img);
       continue;
     }

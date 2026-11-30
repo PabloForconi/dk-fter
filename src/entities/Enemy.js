@@ -353,7 +353,10 @@ export default class Enemy {
         break;
       }
       case 'jump': {
-        this.timer += dt;
+        // jumpScale < 1: lo interceptan con la patada voladora y "cuelga" hasta que llega el pie (GameScene.onInput);
+        // pasado el tramo en que se lo puede interceptar, vuelve a la velocidad normal
+        if (this.jumpScale < 1 && this.timer / ENEMY.jumpTime > ENEMY.interceptTo + 0.35) this.jumpScale = 1;
+        this.timer += dt * (this.jumpScale ?? 1);
         const p = Math.min(1, this.timer / ENEMY.jumpTime);
         this.root.x = lerp(this.jumpFrom, this.jumpTo, p);
         this.body.y = -Math.sin(p * Math.PI) * ENEMY.jumpHeight;
@@ -469,6 +472,7 @@ export default class Enemy {
   startJump() {
     this.jumpsLeft--;
     this.state = 'jump';
+    this.jumpScale = 1;
     this.timer = 0;
     this.switched = false;
     this.jumpFrom = this.root.x;

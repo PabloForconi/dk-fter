@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { W, H, POPUP, TITLE_COLOR } from '../config.js';
+import { W, H, POPUP, TITLE_COLOR, FIGHT_TEXT } from '../config.js';
 import { sound } from '../systems/Audio.js';
 import { textStyle } from '../systems/Text.js';
 
@@ -25,15 +25,6 @@ export default class UIScene extends Phaser.Scene {
       gs.textBack.add(t);
       return t;
     };
-    // Game over: el oscurecido, el título y la raya van detrás de los personajes (Duki queda adelante, sin oscurecer,
-    // con su cara de dolor); el puntaje y "tocá para reintentar" siguen adelante, en el overlay
-    const overDim = gs.add.rectangle(W / 2, H / 2, W * 1.3, H * 1.3, 0x000000, 0.6);
-    gs.textBack.add(overDim);
-    const overTitle = back(W / 2, 290, 'GAME OVER', 170, TITLE, { strokeThickness: 14 }).setOrigin(0.5);
-    const overDivider = gs.add.rectangle(W / 2, 440, 640, 4, TITLE_COLOR, 0.6);
-    gs.textBack.add(overDivider);
-    this.overBack = [overDim, overTitle, overDivider];
-    for (const o of this.overBack) o.setVisible(false);
 
     this.hearts = this.add.graphics();
     this.scoreText = txt(W - SIDE, 30, '0', 52).setOrigin(1, 0);
@@ -92,7 +83,7 @@ export default class UIScene extends Phaser.Scene {
     this.pcHint = txt(W / 2, 870, 'PC: FLECHAS O A / D  ·  ESPACIO = FLOW  ·  M = SONIDO', 20, '#7d84a8', { strokeThickness: 0 }).setOrigin(0.5);
     this.overlay = this.add.container(0, 0, [this.dim, this.title, this.divider, this.sub, this.cta, this.pcHint]).setDepth(8);
 
-    this.fightText = back(W / 2, H / 2 - 60, 'FIGHT!', 220, TITLE, { strokeThickness: 20 }).setOrigin(0.5).setVisible(false);
+    this.fightText = back(W / 2, H / 2 - 60, 'FIGHT!', 290, TITLE, { strokeThickness: 24 }).setOrigin(0.5).setVisible(false);
 
     // Versión siempre visible, para que todos sepan qué build están probando
     this.versionText = txt(W / 2, H - 16, __APP_VERSION__, 22, '#ffffff', { strokeThickness: 5 }).setOrigin(0.5, 1).setAlpha(0.45).setDepth(10);
@@ -127,8 +118,8 @@ export default class UIScene extends Phaser.Scene {
     this.scoreText.setText(h.score.toLocaleString('es-AR'));
     this.bestText.setText('RÉCORD ' + h.best.toLocaleString('es-AR'));
     const showCombo = h.combo >= 2;
-    this.comboText.setText(showCombo ? h.combo + ' COMBO' : '');
-    this.multText.setText(h.mult > 1 ? 'x' + h.mult : '');
+    this.comboText.setText(showCombo ? 'COMBO x' + h.combo : '');
+    this.multText.setText(h.mult > 1 ? 'x' + h.mult : '');   // con SCORE.multiplier apagado, mult es siempre 1: no se ve
     if (showCombo) {
       this.tweens.killTweensOf(this.comboText);
       this.comboText.setScale(1.25);
@@ -219,11 +210,6 @@ export default class UIScene extends Phaser.Scene {
     const overlay = mode === 'ready' || mode === 'over';
     this.hints.setVisible(!overlay);
 
-    // el game over de atrás (oscurecido y título) se va con un fundido al salir de 'over'
-    if (mode !== 'over' && this.overBack[0].visible) {
-      this.tweens.killTweensOf(this.overBack);
-      this.tweens.add({ targets: this.overBack, alpha: 0, duration: 400, onComplete: () => { for (const o of this.overBack) o.setVisible(false); } });
-    }
     if (mode === 'intro') {
       // Al tocar: el negro y el texto se funden mientras la cámara se aleja
       this.tweens.killTweensOf(this.overlay);
@@ -253,13 +239,12 @@ export default class UIScene extends Phaser.Scene {
       this.cta.setText('TOCÁ PARA EMPEZAR');
       this.pcHint.setVisible(true);
     } else if (mode === 'over') {
-      // oscurecido, título y raya detrás de los personajes (overBack); acá solo el puntaje y el reintentar
-      this.dim.setFillStyle(0x000000, 0);
-      this.title.setText('');
-      this.divider.setVisible(false);
-      this.tweens.killTweensOf(this.overBack);
-      for (const o of this.overBack) o.setVisible(true).setAlpha(0);
-      this.tweens.add({ targets: this.overBack, alpha: 1, duration: 300 });
+      // el oscurecido va por encima de todo (juego e interfaz) y los textos del final encima de él; entra con un fundido
+      this.dim.setFillStyle(0x000000, 0.6);
+      this.title.setText('GAME OVER');
+      this.divider.setVisible(true);
+      this.overlay.setAlpha(0);
+      this.tweens.add({ targets: this.overlay, alpha: 1, duration: 300 });
       this.sub.setText(
         'PUNTAJE ' + h.score.toLocaleString('es-AR') + (h.newBest ? '  ·  ¡NUEVO RÉCORD!' : '') +
         '\nENEMIGOS ' + h.kills + '  ·  MEJOR COMBO ' + h.maxCombo);
@@ -272,16 +257,36 @@ export default class UIScene extends Phaser.Scene {
   // Cartel de FIGHT! cuando la cámara termina de alejarse: entra por delante de Duki, se acomoda detrás y al irse
   // vuelve a pasar por delante
   showFight() {
-    const f = this.fightText, gs = this.gameScene;
-    const layer = (front) => { f.parentContainer?.remove(f); (front ? gs.textFront : gs.textBack).add(f); };
+    const f = this.fightText, gs = this.gameScene, F = FIGHT_TEXT;
+    const layer = (front) => {
+      const to = front ? gs.textFront : gs.textBack;
+      if (f.parentContainer === to) return;
+      f.parentContainer?.remove(f);
+      to.add(f);
+    };
     this.tweens.killTweensOf(f);
     layer(true);
-    f.setVisible(true).setAlpha(0).setScale(2.6);
-    sound.fight();
-    this.tweens.add({ targets: f, alpha: 1, scale: 1, duration: 260, ease: 'Back.out', onComplete: () => layer(false) });
+    f.setVisible(true).setAlpha(0).setScale(F.from);
+    // entra acelerando (sin rebote: golpe seco) y pasa detrás de Duki enseguida
+    this.tweens.add({ targets: f, alpha: 1, duration: F.inTime * 300 });
     this.tweens.add({
-      targets: f, alpha: 0, scale: 1.35, delay: 750, duration: 300, ease: 'Quad.in',
-      onStart: () => layer(true), onComplete: () => { f.setVisible(false); layer(false); },
+      targets: f, scale: 1, duration: F.inTime * 1000, ease: 'Cubic.in',
+      onUpdate: (tw) => { if (tw.data[0].progress >= F.backAt) layer(false); },
+      onComplete: () => {
+        layer(false);
+        sound.fight();
+        gs.cameras.main.shake(F.shake[0], F.shake[1]);
+        // vuelve hacia la cámara rápido: pasa delante de Duki apenas arranca y se va
+        this.tweens.add({
+          targets: f, scale: F.to, delay: F.hold * 1000, duration: F.outTime * 1000, ease: 'Quad.in',
+          onUpdate: (tw) => {
+            const p = tw.data[0].progress;   // sin contar la espera (tw.progress la incluye)
+            if (p >= F.frontAt) layer(true);
+            f.setAlpha(p < 0.5 ? 1 : 1 - (p - 0.5) / 0.5);
+          },
+          onComplete: () => { f.setVisible(false); layer(false); },
+        });
+      },
     });
   }
 
@@ -319,8 +324,11 @@ export default class UIScene extends Phaser.Scene {
   }
 
   update(time, delta) {
-    // En cámara lenta la interfaz se va (rápido) y después vuelve (más despacio)
-    const g0 = this.gameScene, slow = g0.mode === 'playing' && (g0.now() < g0.slowUntil || !!g0.powerCam);
+    // En cámara lenta la interfaz se va (rápido) y después vuelve (más despacio); también mientras Duki festeja (el zoom
+    // del festejo: vuelve cuando la cámara se aleja) y al morir (no hace falta y molesta en la pantalla final; vuelve
+    // al empezar otra partida)
+    const g0 = this.gameScene, now = g0.now(), festejo = !!g0.festCam && now < g0.festCam.until;
+    const slow = g0.mode === 'over' || (g0.mode === 'playing' && (now < g0.slowUntil || !!g0.powerCam || festejo));
     const target = slow ? 0 : 1, rate = slow ? 1 / POPUP.hudOut : 1 / POPUP.hudIn;
     const a = this.hud.alpha;
     if (a !== target) this.hud.setAlpha(a < target ? Math.min(target, a + rate * delta / 1000) : Math.max(target, a - rate * delta / 1000));

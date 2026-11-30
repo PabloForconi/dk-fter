@@ -118,9 +118,8 @@ export class Bystander extends Prop {
     if (this.gone) return;
     this.t += dt;
     if (this.state === 'pain') {
-      // fin de la partida: el golpe avanza hasta la cara de dolor y se queda ahí
-      const a = this.sprite.anims;
-      if (a.currentFrame.index - 1 < this.spr.painFrame) a.update(0, dt * 1000);
+      // fin de la partida: los cuadros del golpe hasta la cara de dolor los lleva GameScene (deathPain), al ritmo de
+      // la cámara lenta
       this.fitShadow(dt);
       return;
     }
@@ -191,6 +190,8 @@ export class Bystander extends Prop {
     if (this.state === 'out' || this.state === 'flee') this.flip();
     this.state = 'pain'; this.painHold = true; this.body.y = 0; this.body.angle = 0;
     this.anim('hurt', 0, 1.4);
+    const a = this.sprite.anims;
+    return { anims: a, from: Math.min(a.currentFrame.index - 1, this.spr.painFrame), to: this.spr.painFrame };
   }
 
   onHit() {
@@ -249,15 +250,20 @@ export class Bottle extends Prop {
     if (this.gone) return;
     this.shadow.x = this.root.x;
     if (this.state === 'fly') {
-      // Giro hacia adelante: va hacia -side, así que gira para ese lado
-      this.root.rotation -= BOTTLE.spin * dt * this.side;
-      this.root.x -= this.side * BOTTLE.speed * dt;
+      // sale con más fuerza de la que llega: más lenta y girando menos a medida que avanza
       const p = Phaser.Math.Clamp(1 - this.dist() / this.startDist, 0, 1);
+      const v = Phaser.Math.Linear(BOTTLE.speed[0], BOTTLE.speed[1], p);
+      // Giro hacia adelante: va hacia -side, así que gira para ese lado
+      this.root.rotation -= BOTTLE.spin * (v / BOTTLE.speed[0]) * dt * this.side;
+      this.root.x -= this.side * v * dt;
       this.root.y = this.baseY + p * BOTTLE.drop;
       if (this.dist() <= BOTTLE.hitDist) this.scene.bottleHitsPlayer(this);
     } else {
-      this.root.rotation += this.backRate * dt * this.side;
-      this.root.x += this.side * BOTTLE.backSpeed * dt;
+      // devuelta: también sale fuerte y llega más lenta; el giro va con lo recorrido (medio giro en todo el viaje)
+      const p = Phaser.Math.Clamp((this.dist() - this.backFrom) / this.backTravel, 0, 1);
+      const v = Phaser.Math.Linear(BOTTLE.backSpeed[0], BOTTLE.backSpeed[1], p);
+      this.root.rotation += this.backRate * v * dt * this.side;
+      this.root.x += this.side * v * dt;
       if (this.from.alive && this.dist() >= this.from.dist() - 30) this.scene.bottleHitsThrower(this);
       else if (this.dist() > W / 2 + 300) this.remove();
     }
@@ -265,9 +271,11 @@ export class Bottle extends Prop {
 
   deflect() {
     this.state = 'back';
-    // de vuelta da un solo giro completo hasta llegar al tirador
+    // de vuelta da medio giro nomás (BOTTLE.backTurns) hasta llegar al tirador
     const travel = Math.max(150, (this.from.alive ? this.from.dist() - 30 : W / 2) - this.dist());   // le pega a 30 px del centro del tirador
-    this.backRate = (Math.PI * 2) * BOTTLE.backSpeed / travel;
+    this.backFrom = this.dist();
+    this.backTravel = travel;
+    this.backRate = (Math.PI * 2 * BOTTLE.backTurns) / travel;   // radianes por px recorrido
   }
 
   // Se rompe: vidrios para todos lados

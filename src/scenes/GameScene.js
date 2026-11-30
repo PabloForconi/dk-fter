@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import {
   W, H, FLOOR_Y, PLAYER_X, PLAYER, ANIM_FPS, COMBO, STRIKES, CHAINS, FINISHERS, ACCIONES, FX, ENEMY, ENEMY_TYPES, DIFFICULTY, SCORE, CAMERA, POWER, HEAVY, RAGE,
-  SPAM, PERFECT, GRAB, BOTTLE, BYSTANDER, SELFIE, BOSS, WAVE, CHALLENGES, POPUP, FAN_SPRITES,
+  SPAM, PERFECT, GRAB, BOTTLE, BYSTANDER, SELFIE, BOSS, WAVE, CHALLENGES, POPUP, FAN_SPRITES, OPENING,
 } from '../config.js';
 import { sound } from '../systems/Audio.js';
 import { textStyle } from '../systems/Text.js';
@@ -146,6 +146,7 @@ export default class GameScene extends Phaser.Scene {
     this.score = 0;
     this.combo = 0;
     this.maxCombo = 0;
+    this.comboAt = 0;         // último golpe que sumó al combo (se vence a los SCORE.comboTimeout s)
     this.kills = 0;
     this.chainLast = -99;
     this.chainIdx = -1;
@@ -154,6 +155,7 @@ export default class GameScene extends Phaser.Scene {
     this.invulnUntil = 0;
     this.freezeUntil = 0;
     this.spawnTimer = 0.8;
+    this.opening = OPENING.enabled ? { step: 0, wait: OPENING.firstDelay } : null;   // los tres primeros zombies (updateOpening)
     this.alt = { punch: -1, kick: -1 };  // alternancia de variantes por tipo
     this.pending = null;      // golpe en vuelo: { target, strike, at, stepped }
     this.slowUntil = 0;       // cámara lenta de remate (dura toda la animación del remate)
@@ -291,14 +293,19 @@ export default class GameScene extends Phaser.Scene {
     let windup = strike.slow ? strike.contactFrame / (24 * strike.speed) : strike.contactTime;
     // Contra el saltarín la patada voladora llega justo cuando él pasa por delante (él no se congela)
     if (air) {
-      const A = ACCIONES.antiAir;
-      windup = Phaser.Math.Clamp(target.timeToDist(A.meetDist), A.minWindup, A.maxWindup);
+      const A = ACCIONES.antiAir, need = target.timeToDist(A.meetDist);
+      windup = Phaser.Math.Clamp(need, Math.max(A.minWindup, strike.minWindup ?? 0), A.maxWindup);
+      // si ya está saltando y llegaría antes que el pie, su salto se frena un poco (queda "colgado") para que pase
+      // por meetDist justo cuando llega la patada
+      if (target.state === 'jump' && need < windup) target.jumpScale = Math.max(0.15, need / windup);
     }
     // Furia: los golpes llegan antes y recupera más rápido (los remates en cámara lenta no cambian)
     if (this.rage && !strike.slow) {
       windup /= RAGE.speed;
       strike = { ...strike, recoverSpeed: strike.recoverSpeed * RAGE.speed };
     }
+    // golpes que acelerados se ven mal (la patada voladora) tienen un tiempo mínimo hasta el contacto
+    if (!strike.slow && strike.minWindup) windup = Math.max(windup, strike.minWindup);
 
     // Que el puño o el pie calce justo en el frente del enemigo:
     // primero Duki da un paso corto, y lo que falte (o sobre) lo absorbe el enemigo.
@@ -489,7 +496,8 @@ export default class GameScene extends Phaser.Scene {
     this.camPunch = CAMERA.punchZoom * (strike.slow ? 3 : big ? 2.2 : heavy ? 1.6 : 1);
     if (big) this.cameras.main.shake(strike.slow ? 220 : 160, strike.heavy ? 0.007 : 0.01);
     else if (heavy) this.cameras.main.shake(90, 0.004);
-    if (strike.finisher) this.announce(victims.length > 1 ? 'FINISH x' + victims.length + '!' : 'FINISH!', 64);
+    // FINISH! solo con la cámara lenta (franjas de cine); el remate a velocidad normal no lo muestra
+    if (strike.finisher && strike.slow) this.announce(victims.length > 1 ? 'FINISH x' + victims.length + '!' : 'FINISH!', 64);
     if (second && target.alive) {
       target.locked = true;
       const wait = (strike.contactFrame2 - strike.contactFrame) / (ANIM_FPS * strike.recoverSpeed);
@@ -515,6 +523,7 @@ export default class GameScene extends Phaser.Scene {
         // Golpe común contra la guardia: no hace daño pero la rompe (la cadena sigue)
         const broke = target.block();
         this.combo++;
+        this.comboAt = this.now();
         this.maxCombo = Math.max(this.maxCombo, this.combo);
         this.addPower(POWER.perHit * 0.5);
         sound.block(broke);
@@ -525,7 +534,7 @@ export default class GameScene extends Phaser.Scene {
           this.shards(ex, ey, target.side, 'esquirlas', 10, { angle: aim, spread: 1.1, speed: [320, 680], scale: 0.4, tint: 0x9fe3ff, life: 0.7 });
         }
         else this.sparkle(ex, ey, aim, target.side, 0x9fe3ff);   // destello celeste contra la guardia
-        if (broke) { this.popup(target.x, hy - 110, '¡ROTA!', '#7fd7ff', 44); this.bump('guards'); }
+        if (broke) this.bump('guards');   // sin cartel ¡ROTA! (pedido del usuario)
         this.bump('combo', this.combo);
         return;
       }
@@ -533,13 +542,16 @@ export default class GameScene extends Phaser.Scene {
       this.bump('guards');
     }
     this.combo++;
+    this.comboAt = this.now();
     this.maxCombo = Math.max(this.maxCombo, this.combo);
     this.bump('combo', this.combo);
     const mult = this.mult();
     this.score += SCORE.hit * mult;
 
     // Que el empujón no lo saque del alcance (si no, el próximo toque pega al aire)
-    const kb = Math.max(0, Math.min(strike.knockback, PLAYER.attackRange - 30 - target.dist())) * (target.type.boss ? BOSS.kbMul : 1);
+    // (la patada común sí lo puede sacar un poco, COMBO.kickBeyond: su diferencia con la piña es que te da aire)
+    const beyond = strike.type === 'kick' && !strike.finisher && !strike.heavy ? COMBO.kickBeyond : 0;
+    const kb = Math.max(0, Math.min(strike.knockback, PLAYER.attackRange - 30 + beyond - target.dist())) * (target.type.boss ? BOSS.kbMul : 1);
     const killed = target.takeHit(strike, kb);
     sound.hit(strike.type, killed, strike.finisher || strike.heavy);
     this.addPower(POWER.perHit + (killed ? POWER.perKill : 0));
@@ -806,13 +818,14 @@ export default class GameScene extends Phaser.Scene {
     b.deflect();
     sound.deflect();
     this.combo++;
+    this.comboAt = this.now();
     this.maxCombo = Math.max(this.maxCombo, this.combo);
     this.score += SCORE.hit * 5 * this.mult();
     this.bump('deflects');
     this.bump('combo', this.combo);
     this.sparks(b.x, b.root.y, 0xffd166, 10);
     this.fx(b.x, b.root.y, 'destello_amarillo', { scale: 0.3, dur: 320, spin: true, turn: Math.PI });
-    this.popup(b.x, b.root.y - 80, '¡DEVUELTA!', '#ffd166', 40);
+    // sin cartel ¡DEVUELTA! (pedido del usuario)
     this.emitHud();
   }
 
@@ -845,8 +858,11 @@ export default class GameScene extends Phaser.Scene {
     if (BYSTANDER.texts) this.popup(b.x, FLOOR_Y - 520, '¡ERA UN FAN!', '#ff3c5a', 48);
     // Te cuesta una vida (como un golpe recibido); al de la selfie no, solo te quedás sin la foto
     if (BYSTANDER.lifeLoss && !b.selfie) this.enemyStrikes(null);
-    // si era la última vida, el fan se queda congelado con cara de dolor
-    if (this.mode === 'over') b.pain();
+    // si era la última vida, el fan se queda congelado con cara de dolor (la cámara lenta termina justo en ese cuadro)
+    if (this.mode === 'over') {
+      const pain = b.pain();
+      if (pain) this.setDeathPain(pain);
+    }
   }
 
   // Fan de la selfie: se acerca cuando no hay ningún enemigo cerca (ni botellas, ni agarre)
@@ -927,12 +943,12 @@ export default class GameScene extends Phaser.Scene {
   celebrate() {
     const F = ACCIONES.festejo, t = this.now();
     if (this.mode !== 'playing' || this.grab || !this.anims.exists('festejo')) return 0;
-    if (this.enemies.some((e) => e.alive && e.dist() < F.clearDist)) return 0;
     const delay = Math.max(F.delay, this.finisherActive ? this.slowUntil - t + 0.2 : 0);
     const dur = this.anims.get('festejo').frames.length / ANIM_FPS;
+    if (this.festejoBlocked(delay + dur + F.hold)) return 0;
     this.time.delayedCall(delay * 1000, () => {
       if (this.mode !== 'playing' || this.grab) return;
-      if (this.enemies.some((e) => e.alive && e.dist() < F.clearDist)) return;
+      if (this.festejoBlocked(dur + F.hold)) return;
       if (this.pending) this.flushPending();
       this.player.celebrate();
       this.festejoUntil = this.now() + dur + F.hold;
@@ -942,6 +958,22 @@ export default class GameScene extends Phaser.Scene {
     const total = delay + dur + F.hold + WAVE.zoomOut;
     this.celebrateUntil = t + total + WAVE.afterFest;   // ni el jefe ni las presentaciones entran antes
     return total;
+  }
+
+  // ¿Algo le pegaría a Duki mientras festeja? Un enemigo que llega a donde pega antes de 'seconds' (a su velocidad
+  // máxima: corriendo o embistiendo, con margen), una botella en el aire o un tirador al que le quedan botellas.
+  // Los que están lejos y tardarían más siguen viniendo y llegan cuando terminó
+  festejoBlocked(seconds) {
+    if (this.props.some((p) => p.kind === 'bottle')) return true;
+    return this.enemies.some((e) => {
+      if (!e.alive) return false;
+      if (e.bottles > 0) return true;
+      if (e.dist() < ACCIONES.festejo.clearDist) return true;
+      const contact = e.spr?.contactDist ?? e.type.contactDist ?? ENEMY.contactDist;
+      const runs = !e.calm && e.approach && e.approach !== 'walk';   // los que vienen caminando no corren
+      const v = Math.max(e.speed * (e.type.rush === false ? 1 : ENEMY.rushMul), runs ? e.runSpeed || 0 : 0, e.type.jumps ? 1500 : 0);
+      return (e.dist() - contact) / v < seconds + 0.5;
+    });
   }
 
   endGrab() {
@@ -982,7 +1014,7 @@ export default class GameScene extends Phaser.Scene {
     if (changed) this.game.events.emit('challenges', this.challenges);
   }
 
-  mult() { return Math.min(SCORE.maxMult, 1 + Math.floor(this.combo / SCORE.comboStep)); }
+  mult() { return SCORE.multiplier ? Math.min(SCORE.maxMult, 1 + Math.floor(this.combo / SCORE.comboStep)) : 1; }
 
   // Lo llama el enemigo cuando su golpe llega al final sin ser interrumpido
   // Golpe recibido. 'donde': 'cara' o 'cuerpo' elige la animación de Duki (al azar si no se dice; sin animación
@@ -1018,8 +1050,12 @@ export default class GameScene extends Phaser.Scene {
       localStorage.setItem(SCORE.bestKey, String(this.best));
     }
     sound.gameOver();
-    this.player.pain();   // se queda congelado con cara de dolor (si fue un golpe recibido)
-    // Todo se va frenando hasta quedar quieto (deathK) y recién ahí sale el cartel de GAME OVER
+    // Todo se va frenando hasta quedar quieto (deathK) y recién ahí sale el cartel de GAME OVER. La cámara lenta
+    // arranca en el golpe y termina justo cuando Duki llega a su cuadro de dolor (los cuadros los lleva deathPain)
+    this.deathK0 = PLAYER.deathStart;
+    this.deathPain = null;
+    const pain = this.player.pain();
+    if (pain) this.setDeathPain(pain);
     this.mode = 'over';
     this.deathAnimBase = this.player.sprite.anims.timeScale;
     this.tweenBase = this.tweens.timeScale;
@@ -1028,10 +1064,30 @@ export default class GameScene extends Phaser.Scene {
     });
   }
 
-  // Velocidad del mundo al morir: 1 en el golpe, baja suave (coseno) hasta 0 en PLAYER.deathSlow s
+  // Velocidad del mundo al morir: deathK0 en el golpe y frena parejo hasta 0 en PLAYER.deathSlow s: k0 · (1 - p)
   deathK(t) {
     const p = (t - this.overAt) / PLAYER.deathSlow;
-    return p >= 1 ? 0 : 0.5 * (1 + Math.cos(Math.PI * Math.max(0, p)));
+    return p >= 1 ? 0 : this.deathK0 * (1 - Math.max(0, p));
+  }
+
+  // El que muere (Duki, o el fan si le pegaste) va del cuadro 'from' al de dolor 'to' al ritmo del mundo: su cuadro
+  // sale del avance acumulado de la curva, q = 1 - (1-p)², y llega al de dolor al 80% de la cámara lenta (los últimos
+  // cuadros duran más, como todo lo demás). La velocidad inicial del mundo se ajusta a la de su animación, así arranca
+  // la cámara lenta en el golpe con los dos al mismo ritmo
+  setDeathPain({ anims, from, to, speed = anims.timeScale }) {
+    anims.pause();
+    this.deathPain = { anims, from, to };
+    const q80 = 1 - 0.2 ** 2;
+    this.deathK0 = Phaser.Math.Clamp(2 * Math.max(1, to - from) / (q80 * PLAYER.deathSlow * ANIM_FPS * speed), 0.05, 1);
+  }
+
+  updateDeathPain(t) {
+    const d = this.deathPain;
+    if (!d) return;
+    const p = Phaser.Math.Clamp((t - this.overAt) / PLAYER.deathSlow, 0, 1);
+    const q = (1 - (1 - p) ** 2) / (1 - 0.2 ** 2), i = d.from + Math.min(d.to - d.from, Math.floor((d.to - d.from) * q));
+    const f = d.anims.currentAnim?.frames[i];
+    if (f && d.anims.currentFrame !== f) d.anims.setCurrentFrame(f);
   }
 
   // --- Furia ---
@@ -1207,6 +1263,7 @@ export default class GameScene extends Phaser.Scene {
   updateSpawner(dt) {
     const rnd = () => (Math.random() < 0.5 ? -1 : 1);
     if (this.props.some((p) => p.busy)) return;
+    if (this.opening) { this.updateOpening(dt); return; }
     // Mientras Duki festeja (y el cartel de la oleada) no entra nadie, ni el jefe ni las presentaciones
     if (this.now() < this.celebrateUntil) return;
     // Presentación: mientras el tipo nuevo esté vivo no aparece nadie más
@@ -1247,6 +1304,36 @@ export default class GameScene extends Phaser.Scene {
     this.spawnTimer = this.spawnInterval() * Phaser.Math.FloatBetween(0.8, 1.2);
   }
 
+  // Arranque (OPENING): uno caminando, el segundo del otro lado cuando el primero va por la mitad, el tercero recién
+  // cuando matás al primero (los tres caminan: ENEMY_TYPES.normal.firstWalkers) y el cuarto, ya con la aparición
+  // normal, cuando el tercero va por la mitad (así ninguno que venga corriendo le gana a los que caminan)
+  updateOpening(dt) {
+    const o = this.opening, rnd = () => (Math.random() < 0.5 ? -1 : 1);
+    const halfway = (e, from) => {
+      const stop = e.spr?.contactDist ?? e.type.contactDist ?? ENEMY.contactDist;
+      return !e.alive || e.dist() <= from - (from - stop) * OPENING.halfway;
+    };
+    if (o.step === 0) {
+      if ((o.wait -= dt) > 0) return;
+      o.first = this.spawn(rnd(), 'normal');
+      if (!o.first) return;
+      o.from = o.first.dist();
+      o.step = 1;
+    } else if (o.step === 1) {
+      if (!halfway(o.first, o.from)) return;
+      this.spawn(-o.first.side, 'normal');
+      o.step = 2;
+    } else if (o.step === 2) {
+      if (this.kills < 1) return;
+      o.third = this.spawn(rnd(), 'normal');
+      o.from = o.third ? o.third.dist() : 0;
+      o.step = 3;
+    } else if (!o.third || halfway(o.third, o.from)) {
+      this.opening = null;
+      this.spawnTimer = 0;   // el cuarto entra ya, con la aparición normal
+    }
+  }
+
   // --- Loop ---
 
   update(time, delta) {
@@ -1259,6 +1346,10 @@ export default class GameScene extends Phaser.Scene {
 
     this.updatePowerHold(t);
     this.updateRage(t);
+    // El combo se vence si pasa un rato sin pegar (el reloj no corre en cámara lenta ni con el FLOW; festejando sí:
+    // entre oleadas el combo se pierde)
+    if (t < this.slowUntil || this.powerCam || this.mode !== 'playing') this.comboAt = Math.max(this.comboAt, t);
+    else if (this.combo > 0 && t - this.comboAt > SCORE.comboTimeout) { this.combo = 0; this.emitHud(); }
     // No zafaste a tiempo: te pega
     if (this.grab && t >= this.grab.until) {
       const e = this.grab.enemy;
@@ -1276,6 +1367,7 @@ export default class GameScene extends Phaser.Scene {
     if (this.mode === 'over') {
       this.player.sprite.anims.timeScale = this.deathAnimBase * dying;
       this.tweens.timeScale = this.tweenBase * dying;
+      this.updateDeathPain(t);
     }
 
     if (this.mode === 'playing') this.updateSpawner(worldDt);
@@ -1285,7 +1377,8 @@ export default class GameScene extends Phaser.Scene {
     for (const side of [-1, 1]) {
       const row = this.enemies.filter((e) => e.alive && e.side === side).sort((a, b) => a.dist() - b.dist());
       // Mientras te agarran, los demás no pegan
-      row.forEach((e, i) => e.update(worldDt, ENEMY.contactDist + i * ENEMY.spacing, i === 0 && !this.grab && this.mode !== 'over', frozen));
+      // (mientras te agarran, festejás o perdiste, nadie arranca a pegar)
+      row.forEach((e, i) => e.update(worldDt, ENEMY.contactDist + i * ENEMY.spacing, i === 0 && !this.grab && this.mode !== 'over' && t >= this.festejoUntil, frozen));
     }
     for (const p of this.props) if (!frozen || p.painHold) p.update(worldDt);
     // Las barritas de vida de los enemigos se esconden (fundido, como la interfaz) en cámara lenta (remate o poder)
