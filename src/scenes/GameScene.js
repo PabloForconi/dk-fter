@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import {
   W, H, FLOOR_Y, PLAYER_X, PLAYER, ANIM_FPS, COMBO, STRIKES, CHAINS, FINISHERS, ACCIONES, FX, ENEMY, ENEMY_TYPES, DIFFICULTY, SCORE, CAMERA, POWER, HEAVY, RAGE,
-  SPAM, PERFECT, GRAB, BOTTLE, BYSTANDER, SELFIE, BOSS, WAVE, CHALLENGES, POPUP, FAN_SPRITES, OPENING,
+  SPAM, PERFECT, FIGHT_TEXT, GRAB, BOTTLE, BYSTANDER, SELFIE, BOSS, WAVE, CHALLENGES, POPUP, FAN_SPRITES, OPENING,
 } from '../config.js';
 import { sound } from '../systems/Audio.js';
 import { textStyle } from '../systems/Text.js';
@@ -168,6 +168,10 @@ export default class GameScene extends Phaser.Scene {
     this.grab = null;
     this.game.events.emit('grab', null);
     this.bossPending = false;
+    this.bossAt = 0;
+    this.bossDone = false;
+    if (this.bossShade) { this.tweens.killTweensOf(this.bossShade); this.bossShade.setAlpha(0); }
+    this.bossDimmed = false;
     this.bossCount = 0;
     this.game.events.emit('boss', null);
     this.wave = 1;
@@ -179,7 +183,8 @@ export default class GameScene extends Phaser.Scene {
     this.approachBags = {};  // formas de acercarse que quedan en la bolsa de cada tipo
     this.selfieReadyAt = 0;
     this.celebrateUntil = 0;
-    this.festejoUntil = 0;    // mientras Duki festeja no se puede cortar (ni tocar ni poder) y no le pegan
+    this.festejoUntil = 0;
+    this.festPose = false;   // pose final del festejo congelada hasta que golpea el cartel WAVE N    // mientras Duki festeja no se puede cortar (ni tocar ni poder) y no le pegan
     this.escapeUntil = 0;     // rodillazo al zafar del agarre: mientras dura los toques no hacen nada
     this.commitUntil = 0;     // movimiento largo en curso: el toque se guarda (bufferedSide) y sale al terminar
     this.bufferedSide = null;
@@ -250,8 +255,8 @@ export default class GameScene extends Phaser.Scene {
     if (t < this.commitUntil && !this.grab) { this.bufferedSide = side; return; }
     // Trastabillando (por errar seguido) no se puede pegar
     if (t < this.stumbleUntil) return;
-    // Agarrado: cada toque (de cualquier lado) suma para zafar
-    if (this.grab) { this.grabTap(); return; }
+    // Agarrado: para zafar hay que alternar los lados (izq, der, izq...): un toque del mismo lado que el anterior no suma
+    if (this.grab) { this.grabTap(side); return; }
 
     // El que se cubre y quedó en guardia contraataca si le das la espalda (pegás para el otro lado)
     for (const e of this.enemies) if (e.alive && e.side === -side && e.state === 'block') e.counter();
@@ -346,8 +351,9 @@ export default class GameScene extends Phaser.Scene {
     const air = target.state === 'jump' || (target.type.jumps && target.jumpsLeft > 0);
     if (air) strike = { ...STRIKES[ACCIONES.antiAir.key], ...ACCIONES.antiAir.strike };
     // el golpe que mata al último enemigo de la oleada es siempre un remate en cámara lenta (cierra la oleada)
-    const lastOfWave = willKill && !target.type.boss && this.waveSpawned >= WAVE.every
-      && !this.enemies.some((e) => e.alive && e !== target);
+    // (en las oleadas del jefe, el último es él)
+    const lastOfWave = willKill && this.waveSpawned >= WAVE.every && !this.enemies.some((e) => e.alive && e !== target)
+      && (target.type.boss || !this.bossWave() || this.bossDone);
     if (!air && willKill && (this.chainIdx + 1 >= COMBO.finisherFrom || lastOfWave)) {
       // Remate: en cámara lenta solo a veces; si no, el mismo golpe a velocidad normal
       const gap = t - this.lastSlowAt;
@@ -592,7 +598,9 @@ export default class GameScene extends Phaser.Scene {
     const hx = target.x - target.side * 40;
     const hy = FLOOR_Y - (strike.type === 'kick' ? 230 : 290) * target.type.scale + Math.min(0, target.body.y);   // en el aire, más arriba
     // los efectos del impacto salen en la punta del golpe (el puño o el pie de Duki en este cuadro)
-    const tip = strike.at ?? (order === 0 && !strike.power ? this.strikeTip() : null);   // strike.at: el golpe no es de Duki (la botella)
+    // (del cuadro del contacto, no del actual: si un toque nuevo o un golpe recibido resuelve el pendiente antes de
+    // tiempo, el cuadro actual es la preparación y su punta suele ser el pie apoyado: los efectos salían en el piso)
+    const tip = strike.at ?? (order === 0 && !strike.power ? this.strikeTip(this.contactFrameOf(strike)) : null);   // strike.at: el golpe no es de Duki (la botella)
     const ex = tip ? tip.x : hx, ey = tip ? tip.y : hy;
     // dirección del golpe (del pecho de Duki a la punta): la explosión sale de la mano abierta hacia ahí
     const sp = this.player.sprite, chestY = sp.y - 260 * sp.scaleY;
@@ -669,8 +677,16 @@ export default class GameScene extends Phaser.Scene {
   // Punta del golpe en el mundo: el punto más adelantado (puño o pie) del cuadro actual de Duki.
   // Viene precalculada (duki_puntas.json, de tools/puntas.mjs): leer los píxeles acá obliga al navegador a
   // decodificar la página entera del atlas (~300 ms, el juego se trababa). Solo si falta un cuadro se lee y se guarda.
-  strikeTip() {
-    const sp = this.player.sprite, fr = sp.frame;
+  // Cuadro del atlas en el que conecta el golpe (el segundo impacto del uno-dos, en el suyo)
+  contactFrameOf(strike) {
+    const anim = strike.key && this.anims.get(strike.key);
+    const i = strike.second ? strike.contactFrame2 : strike.contactFrame;
+    return anim?.frames[i]?.frame;
+  }
+
+  // fr: el cuadro del que se toma la punta (por defecto, el que muestra Duki), puesto donde está Duki ahora
+  strikeTip(fr = this.player.sprite.frame) {
+    const sp = this.player.sprite;
     if (!this.tips) {
       this.tips = new Map();
       const pre = this.cache.json.get('duki_puntas') ?? {};
@@ -804,6 +820,8 @@ export default class GameScene extends Phaser.Scene {
 
   spawnFan(side, running) {
     if (this.props.some((p) => p.kind === 'bystander' && !p.selfie)) return;
+    // Con el jefe vivo no vienen: tocar hacia él mientras se burla lejos es errar, y el fan quedaba en el medio
+    if (this.boss()) return;
     if (this.addFan(side, running)) this.fanReadyAt = this.now() + BYSTANDER.cooldown;
   }
 
@@ -850,41 +868,59 @@ export default class GameScene extends Phaser.Scene {
       this.game.events.emit('boss', null);
       sound.boss(true);
       this.announce('¡JEFE DERROTADO!', 70);
-      // si con el jefe termina la oleada (no queda nadie ni falta entrar nadie), festeja endWave
-      const waveOver = this.waveSpawned >= WAVE.every && !this.enemies.some((e) => e.alive);
-      if (!waveOver) {
-        const fest = this.celebrate();
-        this.spawnTimer = Math.max(this.spawnTimer, fest ? fest + WAVE.afterFest : WAVE.rest);
-      }
+      // el jefe cierra la oleada: cuando no queda nadie (sus extras), endWave festeja
+      this.bossDone = true;
+      this.bossDim(false);
     }
     // A veces, si falta vida, aparece el fan de la selfie (da vida)
     const t = this.now();
     if (this.lives < PLAYER.lives && t >= this.selfieReadyAt && Math.random() < SELFIE.chance
       && !this.props.some((p) => p.selfie && p.alive)
-      && this.addFan(Math.random() < 0.5 ? -1 : 1, false, true)) {
+      && this.addFan(this.selfieSide(), false, true)) {
       this.selfieReadyAt = t + SELFIE.cooldown;
     }
   }
 
   // Terminó la oleada (entraron todos y no queda nadie): festejo completo con zoom a Duki (la pantalla está vacía:
   // nada lo corta) y cuando la cámara vuelve, el cartel y el color de la oleada nueva; enseguida empiezan a entrar.
-  // Cada BOSS.everyWaves oleadas, al empezar la nueva entra el jefe (solo)
+  // Las oleadas BOSS.everyWaves (la 2, la 4...) las cierra el jefe: ver updateSpawner
   endWave() {
     this.wave++;
     this.waveSpawned = 0;
+    this.bossDone = false;
+    this.bossPending = false;
     for (const p of this.props) if (p.kind === 'bottle') p.shatter();
-    if ((this.wave - 1) % BOSS.everyWaves === 0) this.bossPending = true;
     const wave = this.wave;
+    const fest = this.celebrate(true);
     const show = () => {
       if (this.wave !== wave || this.mode !== 'playing') return;
       this.setWaveTint(WAVE.tints[(wave - 2) % WAVE.tints.length]);
       sound.wave();
       this.game.events.emit('wave', wave);
     };
-    const fest = this.celebrate(true);
     this.spawnTimer = Math.max(this.spawnTimer, fest ? fest + WAVE.afterFest : WAVE.rest);
     if (!fest) this.celebrateUntil = this.now() + WAVE.rest;
     if (fest) this.time.delayedCall(fest * 1000, show); else show();
+  }
+
+  // ¿Esta oleada la cierra el jefe?
+  bossWave() { return this.wave % BOSS.everyWaves === 0; }
+
+  // Fondo oscurecido mientras entra el jefe (un negro dentro de la capa del fondo: los personajes no se oscurecen)
+  bossDim(on) {
+    if (on) {
+      if (!this.bossShade) {
+        this.bossShade = this.add.rectangle(W / 2, H / 2, W * 3, H * 3, 0x000000, 1).setScrollFactor(0).setDepth(4.4).setAlpha(0);
+        this.bgLayer.add(this.bossShade);
+      }
+      this.bossDimmed = true;
+      this.tweens.killTweensOf(this.bossShade);
+      this.tweens.add({ targets: this.bossShade, alpha: BOSS.dim, duration: BOSS.dimIn * 1000, ease: 'Sine.out' });
+    } else if (this.bossDimmed) {
+      this.bossDimmed = false;
+      this.tweens.killTweensOf(this.bossShade);
+      this.tweens.add({ targets: this.bossShade, alpha: 0, duration: BOSS.dimOut * 1000, ease: 'Sine.inOut' });
+    }
   }
 
   // Color del fondo según la oleada (fundido entre uno y otro)
@@ -955,6 +991,12 @@ export default class GameScene extends Phaser.Scene {
     }
   }
 
+  // Lado por donde entra el fan de la selfie: el contrario al jefe (si está), si no al azar
+  selfieSide() {
+    const boss = this.boss();
+    return boss?.alive ? -boss.side : Math.random() < 0.5 ? -1 : 1;
+  }
+
   // Fan de la selfie: se acerca cuando no hay ningún enemigo cerca (ni botellas, ni agarre)
   selfieClear() {
     return this.mode === 'playing' && !this.grab && !this.props.some((p) => p.kind === 'bottle')
@@ -994,7 +1036,7 @@ export default class GameScene extends Phaser.Scene {
     const t = this.now();
     if (this.mode !== 'playing' || t < this.invulnUntil || this.grab) { enemy.startRecover(); return; }
     this.flushPending();
-    this.grab = { enemy, taps: 0, need: GRAB.taps, until: t + GRAB.time };
+    this.grab = { enemy, taps: 0, need: GRAB.taps, until: t + GRAB.time, tapAt: t };
     enemy.startGrab();
     sound.grab();
     this.cameras.main.shake(150, 0.008);
@@ -1002,21 +1044,26 @@ export default class GameScene extends Phaser.Scene {
     this.game.events.emit('grab', { taps: 0, need: GRAB.taps });
   }
 
-  grabTap() {
+  grabTap(side) {
     const g = this.grab;
-    g.taps++;
+    if (side === g.lastSide) { this.cameras.main.shake(40, 0.002); return; }   // mismo lado: no suma
+    g.lastSide = side;
+    g.taps = Math.floor(g.taps) + 1;
+    g.tapAt = this.now();
     this.cameras.main.shake(60, 0.004);
     sound.swing('punch');
     this.game.events.emit('grab', { taps: g.taps, need: g.need });
     if (g.taps < g.need) return;
     // Zafó: lo empuja y le pega
     const e = g.enemy, t = this.now();
-    this.endGrab();
+    this.endGrab(true);
     const esc = STRIKES[ACCIONES.escape];
     // el rodillazo se ve entero: los toques no hacen nada hasta que termina (escapeUntil) y no te pegan
     // (hasta el último cuadro: después del contacto sigue a recoverSpeed)
     this.escapeUntil = t + esc.contactTime + Math.max(0, (esc.frameCount ?? 0) - (esc.contactFrame ?? 0)) / (ANIM_FPS * esc.recoverSpeed);
     this.invulnUntil = Math.max(this.invulnUntil, this.escapeUntil + 0.3);
+    // el rodillazo va siempre hacia el que te agarraba, aunque el último toque haya sido para el otro lado
+    this.player.face(e.side);
     this.player.strike(esc, esc.contactTime);
     sound.escape();
     this.bump('escapes');
@@ -1051,13 +1098,25 @@ export default class GameScene extends Phaser.Scene {
       if (!force && this.festejoBlocked(dur + F.hold)) return cancel();
       if (this.pending) this.flushPending();
       this.player.celebrate();
-      this.festejoUntil = this.now() + dur + F.hold;
+      // Duki se queda en la pose final hasta que golpea el cartel WAVE N (festejoRelease); esto es solo un tope
+      this.festPose = true;
+      this.festejoUntil = this.now() + dur + F.hold + WAVE.zoomOut + FIGHT_TEXT.inTime + 1.5;
       this.invulnUntil = Math.max(this.invulnUntil, this.festejoUntil + 0.3);
-      cam.until = this.festejoUntil;
+      cam.until = this.now() + dur + F.hold;
     });
     const total = delay + dur + F.hold + WAVE.zoomOut;
     this.celebrateUntil = t + total + WAVE.afterFest;   // ni el jefe ni las presentaciones entran antes
     return total;
+  }
+
+  // Golpeó el cartel WAVE N (lo avisa UIScene): Duki deja la pose congelada del festejo y vuelve a la guardia
+  festejoRelease() {
+    if (!this.festPose) return;
+    this.festPose = false;
+    const t = this.now();
+    this.festejoUntil = Math.min(this.festejoUntil, t);
+    this.invulnUntil = Math.min(this.invulnUntil, t + 0.3);
+    if (this.mode === 'playing' && this.player.sprite.anims.currentAnim?.key === 'festejo') this.player.idle();
   }
 
   // ¿Algo le pegaría a Duki mientras festeja? Un enemigo que llega a donde pega antes de 'seconds' (a su velocidad
@@ -1076,10 +1135,10 @@ export default class GameScene extends Phaser.Scene {
     });
   }
 
-  endGrab() {
+  endGrab(escaped = false) {
     const e = this.grab.enemy;
     this.grab = null;
-    this.game.events.emit('grab', null);
+    this.game.events.emit('grab', escaped ? { done: true } : null);
     e.releaseGrab();
   }
 
@@ -1361,12 +1420,27 @@ export default class GameScene extends Phaser.Scene {
   spawnBoss() {
     this.bossPending = false;
     this.bossMinions = false;
-    const e = this.spawn(Math.random() < 0.5 ? -1 : 1, 'boss') || this.spawn(1, 'boss') || this.spawn(-1, 'boss');
+    // entra del lado contrario a los fans que haya (el de la selfie esperando, uno que todavía se va)
+    const fan = this.props.find((p) => p.kind === 'bystander' && p.alive);
+    const side = fan ? -fan.side : Math.random() < 0.5 ? -1 : 1;
+    const e = this.spawn(side, 'boss') || this.spawn(-side, 'boss');
     if (!e) { this.bossPending = true; return; }
     e.maxHp = e.hp = ENEMY_TYPES.boss.hp[0] + this.bossCount * BOSS.hpPerBoss;
     e.drawPips();
     sound.boss(false);
     this.game.events.emit('boss', { hp: e.hp, max: e.maxHp, intro: true });
+    this.bossDim(true);
+  }
+
+  // Jefe vivo: pelea mano a mano y recién cuando pierde parte de la vida se suman enemigos, cada vez más seguido
+  updateBossMinions(dt, boss) {
+    const ratio = boss.hp / boss.maxHp;
+    if (ratio > BOSS.minionsBelow) return;
+    if (!this.bossMinions) { this.bossMinions = true; this.spawnTimer = 0.6; }
+    this.spawnTimer -= dt;
+    if (this.spawnTimer > 0) return;
+    this.spawn(Math.random() < 0.5 ? -1 : 1, this.bossMinionType(ratio));
+    this.spawnTimer = this.spawnInterval() * BOSS.spawnSlow * (0.4 + ratio);
   }
 
   screenClear() {
@@ -1378,7 +1452,17 @@ export default class GameScene extends Phaser.Scene {
     if (this.props.some((p) => p.busy)) return;
     // Cada oleada trae WAVE.every enemigos: cuando entraron todos no aparece nadie más, y al morir el último (pantalla
     // vacía) termina: festejo que nada puede cortar y, después, la oleada siguiente
+    // (en las oleadas del jefe, cuando no queda nadie entra él solo después de un respiro corto, sin festejo; la
+    // oleada termina cuando muere y no queda ninguno de sus extras)
     if (this.waveSpawned >= WAVE.every) {
+      const boss = this.boss();
+      if (boss) { this.updateBossMinions(dt, boss); return; }
+      if (this.bossWave() && !this.bossDone) {
+        if (!this.screenClear() || this.now() < this.celebrateUntil) return;
+        if (!this.bossPending) { this.bossPending = true; this.bossAt = this.now() + BOSS.restBefore; return; }
+        if (this.now() >= this.bossAt) this.spawnBoss();
+        return;
+      }
       if (!this.enemies.some((e) => e.alive) && this.now() >= this.celebrateUntil) this.endWave();
       return;
     }
@@ -1390,19 +1474,6 @@ export default class GameScene extends Phaser.Scene {
       if (this.presenting.some((e) => e.alive)) return;
       this.presenting = null;
       this.spawnTimer = Math.min(this.spawnTimer, 1);
-    }
-    // Jefe: espera la pantalla vacía, entra solo y recién después se suman enemigos
-    const boss = this.boss();
-    if (this.bossPending && !boss) { if (this.screenClear()) this.spawnBoss(); return; }
-    if (boss) {
-      const ratio = boss.hp / boss.maxHp;
-      if (ratio > BOSS.minionsBelow) return;
-      if (!this.bossMinions) { this.bossMinions = true; this.spawnTimer = 0.6; }
-      this.spawnTimer -= dt;
-      if (this.spawnTimer > 0) return;
-      this.spawn(rnd(), this.bossMinionType(ratio));
-      this.spawnTimer = this.spawnInterval() * BOSS.spawnSlow * (0.4 + ratio);
-      return;
     }
     // Tipo especial nuevo: espera la pantalla vacía y entra solo
     const fresh = Object.entries(ENEMY_TYPES).find(([k, t]) => t.intro && !this.introduced.has(k) && this.kills >= t.unlockKills);
@@ -1482,6 +1553,11 @@ export default class GameScene extends Phaser.Scene {
     if (t < this.slowUntil || this.powerCam || this.mode !== 'playing') this.comboAt = Math.max(this.comboAt, t);
     else if (this.combo > 0 && t - this.comboAt > SCORE.comboTimeout) { this.combo = 0; this.emitHud(); }
     // No zafaste a tiempo: te pega
+    // Agarrado: si no alternás, la barra se va vaciando (GRAB.decay toques por segundo, después de GRAB.decayDelay s)
+    if (this.grab && this.grab.taps > 0 && t - this.grab.tapAt > GRAB.decayDelay) {
+      this.grab.taps = Math.max(0, this.grab.taps - GRAB.decay * dt);
+      this.game.events.emit('grab', { taps: this.grab.taps, need: this.grab.need });
+    }
     if (this.grab && t >= this.grab.until) {
       const e = this.grab.enemy;
       this.endGrab();
@@ -1501,7 +1577,13 @@ export default class GameScene extends Phaser.Scene {
       this.updateDeathPain(t);
     }
 
+    if (this.festPose && t >= this.festejoUntil) this.festejoRelease();   // por si el cartel no llegó
     if (this.mode === 'playing') this.updateSpawner(worldDt);
+    // El fondo vuelve a la normalidad cuando el jefe empieza a pelear (ataca, amaga o recibe un golpe), o si se termina
+    if (this.bossDimmed) {
+      const b = this.boss();
+      if (this.mode !== 'playing' || !b || b.hp < b.maxHp || ['attack', 'feint', 'hurt', 'block', 'grab'].includes(b.state)) this.bossDim(false);
+    }
 
     // Fila por lado: el más cercano pega, los demás esperan detrás
     const frozen = t < this.freezeUntil || dying === 0;
@@ -1612,7 +1694,7 @@ export default class GameScene extends Phaser.Scene {
     // si quedaría arriba de lo que muestra la cámara (zoom de la cámara lenta), se baja hasta que entre
     const view = this.cameras.main.worldView;
     if (view.height > 0) y = Math.max(y, view.y + size * 0.9);
-    const tx = this.fxObj(this.add.text(x, y, text, textStyle(size, num ? POPUP.number : POPUP.text))).setOrigin(0.5).setDepth(15).setScale(0.6);
+    const tx = this.fxObj(this.add.text(x, y, text, textStyle(size, num ? POPUP.number : POPUP.text, 8, { font: num ? 'chico' : 'cartel' }))).setOrigin(0.5).setDepth(15).setScale(0.6);
     this.tweens.add({ targets: tx, scale: 1, duration: 160, ease: 'Back.out' });
     this.tweens.add({ targets: tx, y: y - POPUP.rise, duration: POPUP.time * 1000, ease: 'Sine.out' });
     this.tweens.add({ targets: tx, alpha: 0, delay: (POPUP.time - POPUP.fade) * 1000, duration: POPUP.fade * 1000, onComplete: () => tx.destroy() });

@@ -20,13 +20,8 @@ export default class Player {
       if (anim.key === 'idle') return;
       // perdió la última vida: se queda en el último cuadro del golpe que recibió
       if (scene.mode === 'over') return;
-      // el festejo se queda un momento en la pose final (si no lo cortó un golpe)
-      if (anim.key === 'festejo') {
-        scene.time.delayedCall(ACCIONES.festejo.hold * 1000, () => {
-          if (this.sprite.anims.currentAnim?.key === 'festejo' && !this.sprite.anims.isPlaying) this.idle();
-        });
-        return;
-      }
+      // el festejo se queda en la pose final hasta que golpea el cartel WAVE N (GameScene.festejoRelease)
+      if (anim.key === 'festejo') return;
       this.idle();
     });
   }

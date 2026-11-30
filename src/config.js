@@ -45,6 +45,17 @@ export const BACKGROUND = {
 
 // Textos: Bangers (va incluida en el juego, BootScene la carga antes de crear cualquier texto)
 export const FONT = 'Bangers, "Arial Black", Impact, sans-serif';
+// Fuentes por tipo de texto (textStyle(..., { font: 'cartel' })): scale corrige el tamaño para que ocupen parecido a
+// Bangers (Teko es más baja; Sedgwick, más ancha). Kanit es 1,5 veces más ancha que Bangers: va a tamaño completo
+// (el usuario quiere FIGHT! y WAVE bien grandes; con Bungee, achicada para que entrara, se veía chiquita y espaciada)
+// - cartel (Kanit Black Italic): los carteles grandes (FIGHT!, WAVE, ¡JEFE!, ¡MODO DIABLO!, GAME OVER, FINISH!, el título)
+// - chico (Teko): textos chicos y números (puntaje, récord, combo, puntos, barra FLOW, versión)
+// - calle (Sedgwick Ave Display, graffiti): lo que te dice qué hacer en la pelea (¡Movete rápido!, ¡Mantené apretados...!); nunca números
+export const FONTS = {
+  cartel: { family: 'Kanit, Bangers, sans-serif', scale: 1 },
+  chico: { family: 'Teko, Bangers, sans-serif', scale: 1.15 },
+  calle: { family: '"Sedgwick Ave Display", Bangers, sans-serif', scale: 1 },
+};
 export const TEXT_STROKE = false;    // borde oscuro alrededor de las letras
 export const TEXT_SCALE = 1.3;
 // color del título, FIGHT! y GAME OVER (y de la raya debajo del título)
@@ -52,6 +63,11 @@ export const TITLE_COLOR = 0xff2a2a;
 // Cartel FIGHT! al empezar: entra desde muy grande acelerando y pasa detrás de Duki enseguida (backAt: fracción de
 // la entrada), golpea seco (temblor y el sonido), se queda 'hold' s y vuelve hacia la cámara rápido, pasando
 // delante de Duki apenas arranca (frontAt) y desvaneciéndose al final. Tiempos en s
+// ¡MODO DIABLO!: del tamaño de FIGHT!, cruza la pantalla de izquierda a derecha sin frenar nunca: rápido, muy lento
+// en el medio (para que se lea) y rápido otra vez. slow: parte de la velocidad pareja que le queda en el medio;
+// curve: cuánto se estira el tramo lento (3 = cúbica)
+export const RAGE_TEXT = { size: 290, text: 'MODO DIABLO', color: '#ff5a36', time: 2.2, slow: 0.06, curve: 5, y: -60 };
+
 export const FIGHT_TEXT = { from: 7, inTime: 0.3, backAt: 0.3, shake: [150, 0.008], hold: 0.55, to: 6, outTime: 0.26, frontAt: 0.12 };       // agranda todos los textos (Bangers es angosta: al mismo tamaño se ve más chica)
 
 // Pivote en los pies (viene en meta.pivot del atlas; esto es por si falta)
@@ -291,8 +307,10 @@ export const PERFECT = {
 
 // Agarrador (grab): si su golpe conecta te agarra; hay que tocar 'taps' veces (cualquier lado) en 'time' s
 export const GRAB = {
-  taps: 7,
+  taps: 7,               // toques alternados (izq, der, izq...) para zafar: uno del mismo lado que el anterior no suma
   time: 1.6,
+  decay: 4,              // si no alternás, la barra baja estos toques por segundo...
+  decayDelay: 0.25,      // ...desde este tiempo después del último toque que sumó
   throwDamage: 1,
   pincerType: 'grabber', // el compañero de la pinza: otro agarrador del lado contrario
   pairChance: 0.3,       // la presentación siempre es en pareja; después, solo a veces
@@ -384,7 +402,11 @@ export const SELFIE = {
 
 // Jefe cada 'every' muertes (más vida cada vez). Mientras está, aparecen menos enemigos.
 export const BOSS = {
-  everyWaves: 2,         // entra al empezar cada tantas oleadas (la 3, la 5...), solo, después del festejo
+  everyWaves: 2,         // cierra cada tantas oleadas (la 2, la 4...): después del último enemigo entra solo
+  restBefore: 1.4,       // respiro (s) entre el último enemigo de la oleada y la entrada del jefe (sin festejo)
+  // al entrar, el fondo se oscurece (alpha de un negro sobre el fondo) y vuelve a la normalidad cuando empieza a pelear
+  // (su primer ataque, amague o golpe recibido)
+  dim: 0.5, dimIn: 0.5, dimOut: 0.6,
   hpPerBoss: 10,
   // Entra solo (con la pantalla vacía) y pelea mano a mano hasta perder parte de la vida; recién ahí
   // se suman enemigos de a uno, cada vez más seguido a medida que pierde vida

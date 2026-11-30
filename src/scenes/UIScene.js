@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { W, H, POPUP, TITLE_COLOR, FIGHT_TEXT } from '../config.js';
+import { W, H, POPUP, TITLE_COLOR, FIGHT_TEXT, RAGE_TEXT } from '../config.js';
 import { sound } from '../systems/Audio.js';
 import { textStyle } from '../systems/Text.js';
 
@@ -8,7 +8,7 @@ const TITLE = '#' + TITLE_COLOR.toString(16).padStart(6, '0');
 const SIDE = W > 1920 ? 120 : 40;
 const BAR_W = 520, BAR_H = 30;
 // barra de FLOW: base oscura y relleno del mismo alto (sin borde); el texto es oscuro sobre el relleno y claro sobre la base
-const FLOW_BASE = 0x1c1f2e, FLOW_FILL = 0xffd166, FLOW_FULL = 0xff1aa8, FLOW_TEXT_LIGHT = '#ffffff', FLOW_TEXT_DARK = '#24160a';
+const FLOW_BASE = 0x000000, FLOW_BASE_ALPHA = 0.45, FLOW_FILL = 0xd9c47e, FLOW_FULL = 0xffa21a, FLOW_TEXT_LIGHT = '#ffffff', FLOW_TEXT_DARK = '#24160a';
 const CINE_H = 170;   // alto de cada franja de cine en remates
 
 // HUD en su propia escena para que no le afecte el zoom ni el corrimiento de cámara.
@@ -28,28 +28,30 @@ export default class UIScene extends Phaser.Scene {
       return t;
     };
 
-    this.hearts = this.add.graphics();
-    this.scoreText = txt(W - SIDE, 30, '0', 52).setOrigin(1, 0);
-    this.bestText = txt(W - SIDE, 92, 'RÉCORD 0', 26, '#aab0c8').setOrigin(1, 0);
+    // corazones: uno por vida, cada uno con su base vacía y su relleno (para animarlos de a uno)
+    this.hearts = this.add.container(0, 0);
+    this.heartIcons = [];
+    this.scoreText = txt(W - SIDE, 30, '0', 52, '#ffffff', { font: 'chico' }).setOrigin(1, 0);
+    this.bestText = txt(W - SIDE, 92, 'RÉCORD 0', 26, '#aab0c8', { font: 'chico' }).setOrigin(1, 0);
     // el récord, debajo del puntaje con aire entre los dos (medido en las letras: las cajas de texto tienen aire)
     this.bestText.setY(this.scoreText.y + this.inkRows(this.scoreText).bottom + 12 - this.inkRows(this.bestText).top);
 
     // Barra de poder arriba al centro
-    // brillo detrás de la barra cuando está llena (late)
-    this.powerGlow = this.add.rectangle(W / 2, 46, BAR_W + 16, BAR_H + 14, FLOW_FULL, 0.5).setVisible(false);
-    this.powerBg = this.add.rectangle(W / 2, 46, BAR_W, BAR_H, FLOW_BASE, 0.85);
+    // llena: un blanco encima del relleno que parpadea (powerGlow; antes era un brillo fucsia detrás)
+    this.powerGlow = this.add.rectangle(W / 2, 46, BAR_W, BAR_H, 0xffffff, 1).setAlpha(0).setVisible(false);
+    this.powerBg = this.add.rectangle(W / 2, 46, BAR_W, BAR_H, FLOW_BASE, FLOW_BASE_ALPHA);   // negro transparente
     this.powerFill = this.add.rectangle(W / 2 - BAR_W / 2, 46, BAR_W, BAR_H, FLOW_FILL).setOrigin(0, 0.5).setScale(0, 1);
     // dos copias del texto, recortadas donde termina el relleno (updateFlowLabel): clara sobre la base, oscura encima
-    this.powerLabel = txt(W / 2, 46, 'SUPER FLOW', 22, FLOW_TEXT_LIGHT, { strokeThickness: 0 }).setOrigin(0.5);
-    this.powerLabelDark = txt(W / 2, 46, 'SUPER FLOW', 22, FLOW_TEXT_DARK, { strokeThickness: 0 }).setOrigin(0.5);
+    this.powerLabel = txt(W / 2, 46, 'SUPER FLOW', 22, FLOW_TEXT_LIGHT, { strokeThickness: 0, font: 'chico' }).setOrigin(0.5);
+    this.powerLabelDark = txt(W / 2, 46, 'SUPER FLOW', 22, FLOW_TEXT_DARK, { strokeThickness: 0, font: 'chico' }).setOrigin(0.5);
     // centrado en la barra según las letras dibujadas (la caja del texto tiene más aire abajo: se veía bajo)
     const ink = this.inkRows(this.powerLabel), dy = 46 - (this.powerLabel.y - this.powerLabel.displayHeight / 2 + (ink.top + ink.bottom) / 2);
     for (const t of [this.powerLabel, this.powerLabelDark]) t.y += dy;
-    this.powerHint = txt(W / 2, 92, '¡MANTENÉ APRETADOS LOS DOS LADOS!', 30, '#ffd166').setOrigin(0.5, 0).setVisible(false);
+    this.powerHint = txt(W / 2, 92, '¡Mantené apretados los dos lados!', 30, '#ffd166', { font: 'calle' }).setOrigin(0.5, 0).setVisible(false);
     this.tweens.add({ targets: this.powerHint, alpha: 0.4, duration: 300, yoyo: true, repeat: -1 });
 
-    this.comboText = txt(W / 2, 136, '', 60, '#ffd166').setOrigin(0.5, 0);
-    this.multText = txt(W / 2, 206, '', 30, '#ff7aa8').setOrigin(0.5, 0);
+    this.comboText = txt(W / 2, 136, '', 60, '#ffd166', { font: 'chico' }).setOrigin(0.5, 0);
+    this.multText = txt(W / 2, 206, '', 30, '#ff7aa8', { font: 'chico' }).setOrigin(0.5, 0);
 
     // Flechas que muestran las dos zonas de toque
     this.hints = this.add.container(0, 0, [
@@ -57,17 +59,20 @@ export default class UIScene extends Phaser.Scene {
       txt(W - SIDE - 30, H - 90, '▶', 60, '#ffffff').setOrigin(0.5).setAlpha(0.18),
     ]);
 
-    // Agarre: "¡TOCÁ RÁPIDO!" con barra
-    this.grabText = txt(W / 2, 290, '¡TOCÁ RÁPIDO!', 56, '#ff7aa8', { strokeThickness: 10 }).setOrigin(0.5).setVisible(false);
-    this.grabBg = this.add.rectangle(W / 2, 360, 420, 26, 0x0b0d14, 0.85).setStrokeStyle(3, 0xff7aa8).setVisible(false);
-    this.grabFill = this.add.rectangle(W / 2 - 205, 360, 410, 16, 0xff7aa8).setOrigin(0, 0.5).setScale(0, 1).setVisible(false);
+    // Agarre: "¡Movete rápido!" con barra
+    // (barra sin borde: base blanca transparente y el relleno del mismo alto; texto y relleno en amarillo fuerte)
+    const GW = 280, GH = 18, GRAB_COLOR = 0xffd000;
+    this.grabColor = GRAB_COLOR;
+    this.grabText = txt(W / 2, 300, '¡Movete rápido!', 42, '#ffd000', { strokeThickness: 10, font: 'calle' }).setOrigin(0.5).setVisible(false);
+    this.grabBg = this.add.rectangle(W / 2, 360, GW, GH, 0xffffff, 0.3).setVisible(false);
+    this.grabFill = this.add.rectangle(W / 2 - GW / 2, 360, GW, GH, GRAB_COLOR).setOrigin(0, 0.5).setScale(0, 1).setVisible(false);
     this.tweens.add({ targets: this.grabText, scale: 1.1, duration: 120, yoyo: true, repeat: -1 });
 
     // Jefe: barra de vida abajo al centro
-    this.bossLabel = txt(W / 2, H - 120, 'JEFE', 26, '#ff3c5a', { strokeThickness: 6 }).setOrigin(0.5).setVisible(false);
+    this.bossLabel = txt(W / 2, H - 120, 'JEFE', 26, '#ff3c5a', { strokeThickness: 6, font: 'chico' }).setOrigin(0.5).setVisible(false);
     this.bossBg = this.add.rectangle(W / 2, H - 82, 720, 26, 0x0b0d14, 0.85).setStrokeStyle(3, 0xff3c5a).setVisible(false);
     this.bossFill = this.add.rectangle(W / 2 - 355, H - 82, 710, 16, 0xff3c5a).setOrigin(0, 0.5).setVisible(false);
-    this.bigText = back(W / 2, H / 2 - 120, '', 150, '#ff3c5a', { strokeThickness: 18 }).setOrigin(0.5).setVisible(false);
+    this.bigText = back(W / 2, H / 2 - 120, '', 150, '#ff3c5a', { strokeThickness: 18, font: 'cartel' }).setOrigin(0.5).setVisible(false);
 
     // Furia: bordes rojos que laten
     const edge = this.add.graphics().setDepth(3).setVisible(false);
@@ -77,7 +82,7 @@ export default class UIScene extends Phaser.Scene {
     edge.fillGradientStyle(R, R, R, R, 0.45, 0.45, 0, 0).fillRect(0, 0, W, 160);
     edge.fillGradientStyle(R, R, R, R, 0, 0, 0.45, 0.45).fillRect(0, H - 160, W, 160);
     this.rageEdge = edge;
-    this.rageText = back(W / 2, H / 2 - 120, '¡MODO DIABLO!', 150, '#ff3c2a', { strokeThickness: 18 }).setOrigin(0.5).setVisible(false);
+    this.rageText = back(W / 2, H / 2 + RAGE_TEXT.y, RAGE_TEXT.text, RAGE_TEXT.size, RAGE_TEXT.color, { strokeThickness: 24, font: 'cartel' }).setOrigin(0.5).setVisible(false);
 
     this.hurtFlash = this.add.rectangle(W / 2, H / 2, W, H, 0xff1030, 0).setDepth(5);
     this.whiteFlash = this.add.rectangle(W / 2, H / 2, W, H, 0xffffff, 0).setDepth(5);
@@ -86,29 +91,29 @@ export default class UIScene extends Phaser.Scene {
 
     // Pantallas de inicio y game over (todo en un contenedor para poder fundirlo junto)
     this.dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 1);
-    this.title = txt(W / 2, 290, 'DUKO FIGHTER', 170, TITLE, { strokeThickness: 14 }).setOrigin(0.5);
+    this.title = txt(W / 2, 290, 'DUKO FIGHTER', 170, TITLE, { strokeThickness: 14, font: 'cartel' }).setOrigin(0.5);
     this.divider = this.add.rectangle(W / 2, 440, 640, 4, TITLE_COLOR, 0.6);
-    this.sub = txt(W / 2, 585, '', 28, '#e6e9f5', { align: 'center', lineSpacing: 14, strokeThickness: 6 }).setOrigin(0.5);
-    this.cta = txt(W / 2, 790, '', 40, '#ffffff').setOrigin(0.5);
+    this.sub = txt(W / 2, 585, '', 28, '#e6e9f5', { align: 'center', lineSpacing: 14, strokeThickness: 6, font: 'chico' }).setOrigin(0.5);
+    this.cta = txt(W / 2, 790, '', 34, '#ffffff', { font: 'cartel' }).setOrigin(0.5);
     this.tweens.add({ targets: this.cta, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
-    this.pcHint = txt(W / 2, 870, 'PC: FLECHAS O A / D  ·  ESPACIO = FLOW  ·  M = SONIDO', 20, '#7d84a8', { strokeThickness: 0 }).setOrigin(0.5);
+    this.pcHint = txt(W / 2, 870, 'PC: FLECHAS O A / D  ·  ESPACIO = FLOW  ·  M = SONIDO', 20, '#7d84a8', { strokeThickness: 0, font: 'chico' }).setOrigin(0.5);
     this.overlay = this.add.container(0, 0, [this.dim, this.title, this.divider, this.sub, this.cta, this.pcHint]).setDepth(8);
 
-    this.fightText = back(W / 2, H / 2 - 60, 'FIGHT!', 290, TITLE, { strokeThickness: 24 }).setOrigin(0.5).setVisible(false);
+    this.fightText = back(W / 2, H / 2 - 60, 'FIGHT!', 290, TITLE, { strokeThickness: 24, font: 'cartel' }).setOrigin(0.5).setVisible(false);
     // WAVE N: del tamaño de FIGHT! y con la misma entrada (amarillo)
-    this.waveText = back(W / 2, H / 2 - 60, 'WAVE 2', 290, '#ffd166', { strokeThickness: 24 }).setOrigin(0.5).setVisible(false);
+    this.waveText = back(W / 2, H / 2 - 60, 'WAVE 2', 290, '#ffd166', { strokeThickness: 24, font: 'cartel' }).setOrigin(0.5).setVisible(false);
 
     // Versión siempre visible, para que todos sepan qué build están probando
-    this.versionText = txt(W / 2, H - 16, __APP_VERSION__, 22, '#ffffff', { strokeThickness: 5 }).setOrigin(0.5, 1).setAlpha(0.45).setDepth(10);
-    this.muteText = txt(W - SIDE, H - 16, '', 22, '#ffffff', { strokeThickness: 5 }).setOrigin(1, 1).setAlpha(0.6).setDepth(10);
+    this.versionText = txt(W / 2, H - 16, __APP_VERSION__, 22, '#ffffff', { strokeThickness: 5, font: 'chico' }).setOrigin(0.5, 1).setAlpha(0.45).setDepth(10);
+    this.muteText = txt(W - SIDE, H - 16, '', 22, '#ffffff', { strokeThickness: 5, font: 'chico' }).setOrigin(1, 1).setAlpha(0.6).setDepth(10);
     this.onMuted(sound.muted);
 
     this.debugText = new URLSearchParams(location.search).has('debug')
-      ? txt(SIDE, H - 150, '', 22, '#9cff57', { strokeThickness: 4 }) : null;
+      ? txt(SIDE, H - 150, '', 22, '#9cff57', { strokeThickness: 4, font: 'chico' }) : null;
 
     // La interfaz de la partida va junta en un contenedor: en cámara lenta (remate o poder) se esconde con un fundido
     // y solo queda el cartel de la jugada (FINISH!...); vuelve al terminar (ver update)
-    this.hud = this.add.container(0, 0, [this.hearts, this.scoreText, this.bestText, this.powerGlow, this.powerBg, this.powerFill,
+    this.hud = this.add.container(0, 0, [this.hearts, this.scoreText, this.bestText, this.powerBg, this.powerFill, this.powerGlow,
       this.powerLabel, this.powerLabelDark, this.powerHint, this.comboText, this.multText, this.hints, this.bossLabel, this.bossBg, this.bossFill,
       this.versionText, this.muteText]).setDepth(2);
 
@@ -149,10 +154,10 @@ export default class UIScene extends Phaser.Scene {
     const full = p >= 1;
     this.powerHint.setVisible(full);
     this.powerFill.setFillStyle(full ? FLOW_FULL : FLOW_FILL);
-    // llena: brillo que late detrás de la barra
+    // llena: amarillo anaranjado que parpadea con blanco
     if (full && !this.powerGlow.visible) {
-      this.powerGlow.setVisible(true).setAlpha(0.2);
-      this.tweens.add({ targets: this.powerGlow, alpha: 0.75, duration: 380, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+      this.powerGlow.setVisible(true).setAlpha(0);
+      this.tweens.add({ targets: this.powerGlow, alpha: 0.8, duration: 160, yoyo: true, hold: 60, repeatDelay: 220, repeat: -1, ease: 'Quad.out' });
     } else if (!full && this.powerGlow.visible) {
       this.tweens.killTweensOf(this.powerGlow);
       this.powerGlow.setVisible(false);
@@ -179,16 +184,39 @@ export default class UIScene extends Phaser.Scene {
     e.setVisible(true).setAlpha(0);
     this.tweens.add({ targets: e, alpha: 1, duration: 150 });
     this.tweens.add({ targets: e, alpha: 0.45, delay: 150, duration: 220, yoyo: true, repeat: -1 });
+    // Cruza de izquierda a derecha (de afuera a afuera): rápido, muy lento en el medio sin quedarse quieto, rápido
     this.tweens.killTweensOf(f);
-    f.setVisible(true).setAlpha(0).setScale(2.2);
-    this.tweens.add({ targets: f, alpha: 1, scale: 1, duration: 200, ease: 'Back.out' });
-    this.tweens.add({ targets: f, alpha: 0, scale: 1.3, delay: 600, duration: 250, ease: 'Quad.in', onComplete: () => f.setVisible(false) });
+    const R = RAGE_TEXT, half = f.width / 2 + 40;
+    const ease = (p) => {
+      const q = 2 * p - 1;
+      return R.slow * p + (1 - R.slow) * (0.5 + 0.5 * Math.sign(q) * Math.pow(Math.abs(q), R.curve));
+    };
+    f.setVisible(true).setAlpha(1).setScale(1).setX(-half);
+    this.tweens.add({ targets: f, x: W + half, duration: R.time * 1000, ease, onComplete: () => f.setVisible(false).setX(W / 2) });
   }
 
+  // Barra del agarre. g.done: zafaste: se llena, se pone blanca y desaparece
   onGrab(g) {
+    const parts = [this.grabText, this.grabBg, this.grabFill];
+    // (el texto tiene su latido propio en loop: no se le matan los tweens, solo se corta el fundido)
+    this.grabFade?.stop();
+    this.grabFade = null;
+    if (g?.done) {
+      this.grabFill.setScale(1, 1).setFillStyle(0xffffff);
+      this.grabFade = this.tweens.add({
+        targets: parts, alpha: 0, delay: 140, duration: 260, ease: 'Quad.in',
+        onComplete: () => { for (const o of parts) o.setVisible(false).setAlpha(1); this.grabFill.setFillStyle(this.grabColor); },
+      });
+      return;
+    }
     const on = !!g;
-    for (const o of [this.grabText, this.grabBg, this.grabFill]) o.setVisible(on);
-    if (on) this.grabFill.setScale(g.taps / g.need, 1);
+    if (on && (!this.grabFill.visible || this.grabFill.fillColor !== this.grabColor)) {
+      // empieza un agarre: vuelve a su color (por si venía del blanco del anterior)
+      for (const o of parts) o.setAlpha(1);
+      this.grabFill.setFillStyle(this.grabColor);
+    }
+    for (const o of parts) o.setVisible(on);
+    if (on) this.grabFill.setScale(Math.min(1, g.taps / g.need), 1);
   }
 
   onBoss(b) {
@@ -200,13 +228,13 @@ export default class UIScene extends Phaser.Scene {
     if (b.intro) this.showBig('¡JEFE!', '#ff3c5a');
   }
 
-  onWave(n) { this.waveText.setText('WAVE ' + n); this.slam(this.waveText, false); }
+  onWave(n) { this.waveText.setText('WAVE ' + n); this.slam(this.waveText, false, () => this.gameScene.festejoRelease()); }   // Duki deja el festejo cuando el cartel pasa detrás
 
   // Carteles de la jugada (FINISH!, ¡PODER!...): arriba al centro, en blanco, con la misma animación que los puntos
   // (POPUP), detrás de los personajes y en px de pantalla (GameScene.textBack), así el zoom de la cámara lenta no los corta
   onAnnounce(text, size) {
     const y = H * POPUP.announceY, gs = this.gameScene;
-    const t = gs.add.text(W / 2, y, text, textStyle(size, POPUP.text)).setOrigin(0.5).setScale(0.6);
+    const t = gs.add.text(W / 2, y, text, textStyle(size, POPUP.text, 8, { font: 'cartel' })).setOrigin(0.5).setScale(0.6);
     gs.textBack.add(t);
     this.tweens.add({ targets: t, scale: 1, duration: 160, ease: 'Back.out' });
     this.tweens.add({ targets: t, y: y - POPUP.rise * 0.6, duration: POPUP.time * 1000, ease: 'Sine.out' });
@@ -243,7 +271,7 @@ export default class UIScene extends Phaser.Scene {
     this.divider.setVisible(true);
     this.sub.setText('');
     this.pcHint.setVisible(false);
-    this.cta.setText('TOCÁ PARA SEGUIR');
+    this.cta.setText('Tocá para seguir');
     const go = () => { this.input.off('pointerdown', go); this.input.keyboard?.off('keydown', go); this.gameScene.resumeGame(); };
     // un instante después, para que el toque que la causó (si hubo) no la saque
     this.time.delayedCall(150, () => { this.input.once('pointerdown', go); this.input.keyboard?.once('keydown', go); });
@@ -286,7 +314,7 @@ export default class UIScene extends Phaser.Scene {
         'CERCA: PIÑA  ·  LEJOS: PATADA\n' +
         'ENCADENÁ GOLPES PARA REMATAR\n' +
         'FLOW LLENO: MANTENÉ LOS DOS LADOS');
-      this.cta.setText('TOCÁ PARA EMPEZAR');
+      this.cta.setText('Tocá para empezar');
       this.pcHint.setVisible(true);
     } else if (mode === 'over') {
       // el oscurecido va por encima de todo (juego e interfaz) y los textos del final encima de él; entra con un fundido
@@ -305,7 +333,7 @@ export default class UIScene extends Phaser.Scene {
       this.sub.setY(this.divider.y + this.divider.height / 2 + gap - s.top + this.sub.displayHeight * this.sub.originY);
       this.pcHint.setVisible(false);
       this.cta.setText('');
-      this.time.delayedCall(800, () => { if (this.mode === 'over') this.cta.setText('TOCÁ PARA REINTENTAR'); });
+      this.time.delayedCall(800, () => { if (this.mode === 'over') this.cta.setText('Tocá para reintentar'); });
     }
   }
 
@@ -315,7 +343,7 @@ export default class UIScene extends Phaser.Scene {
 
   // Entrada de cartel grande (FIGHT!, WAVE): desde muy grande, golpe seco detrás de Duki y sale hacia la cámara.
   // sound: el golpe de FIGHT! (WAVE ya tiene su sonido al empezar la oleada)
-  slam(f, withSound) {
+  slam(f, withSound, onBehind) {
     const gs = this.gameScene, F = FIGHT_TEXT;
     const layer = (front) => {
       const to = front ? gs.textFront : gs.textBack;
@@ -330,9 +358,14 @@ export default class UIScene extends Phaser.Scene {
     this.tweens.add({ targets: f, alpha: 1, duration: F.inTime * 300 });
     this.tweens.add({
       targets: f, scale: 1, duration: F.inTime * 1000, ease: 'Cubic.in',
-      onUpdate: (tw) => { if (tw.data[0].progress >= F.backAt) layer(false); },
+      onUpdate: (tw) => {
+        if (tw.data[0].progress < F.backAt) return;
+        layer(false);
+        if (onBehind) { const cb = onBehind; onBehind = null; cb(); }   // pasó detrás de Duki (una sola vez)
+      },
       onComplete: () => {
         layer(false);
+        if (onBehind) { const cb = onBehind; onBehind = null; cb(); }
         if (withSound) sound.fight();
         gs.cameras.main.shake(F.shake[0], F.shake[1]);
         // vuelve hacia la cámara rápido: pasa delante de Duki apenas arranca y se va
@@ -354,7 +387,7 @@ export default class UIScene extends Phaser.Scene {
     // los corazones tiemblan
     this.tweens.killTweensOf(this.hearts);
     this.hearts.x = 0;
-    this.tweens.add({ targets: this.hearts, x: { from: -9, to: 9 }, duration: 45, yoyo: true, repeat: 3, onComplete: () => { this.hearts.x = 0; } });
+    this.tweens.add({ targets: this.hearts, x: { from: -12, to: 12 }, duration: 45, yoyo: true, repeat: 5, onComplete: () => { this.hearts.x = 0; } });
     this.tweens.killTweensOf(this.hurtFlash);
     this.hurtFlash.setFillStyle(0xff1030, 0.55);
     this.tweens.add({
@@ -375,14 +408,58 @@ export default class UIScene extends Phaser.Scene {
     }
   }
 
+  // Un corazón dibujado alrededor de (0, 0)
+  heartShape(color, alpha = 1) {
+    const g = this.add.graphics();
+    g.fillStyle(color, alpha);
+    g.fillCircle(-14, -13, 17).fillCircle(14, -13, 17);
+    g.fillTriangle(-30, -7, 30, -7, 0, 25);
+    return g;
+  }
+
+  // Corazones: al perder una vida el que se vacía revienta (crece blanco y se desvanece) y al ganar una el nuevo
+  // aparece con un rebote. Con la última vida, el que queda late como un corazón
   drawHearts(lives, max) {
-    const g = this.hearts;
-    g.clear();
-    for (let i = 0; i < max; i++) {
-      const x = SIDE + 30 + i * 78, y = 64, on = i < lives;
-      g.fillStyle(on ? 0xff3c5a : 0x2a2d3d, 1);
-      g.fillCircle(x - 14, y - 8, 17).fillCircle(x + 14, y - 8, 17);
-      g.fillTriangle(x - 30, y - 2, x + 30, y - 2, x, y + 30);
+    while (this.heartIcons.length < max) {
+      const i = this.heartIcons.length, x = SIDE + 30 + i * 78, y = 69;
+      const base = this.heartShape(0x2a2d3d).setPosition(x, y), fill = this.heartShape(0xff3c5a).setPosition(x, y);
+      this.hearts.add([base, fill]);
+      this.heartIcons.push({ x, y, base, fill });
+    }
+    const prev = this.livesShown ?? lives;
+    this.livesShown = lives;
+    this.heartIcons.forEach((h, i) => {
+      const on = i < lives;
+      if (on && i >= prev) {
+        // vida nueva: aparece de chiquito con rebote
+        this.tweens.killTweensOf(h.fill);
+        h.fill.setVisible(true).setScale(0).setAlpha(1);
+        this.tweens.add({ targets: h.fill, scale: 1, duration: 420, ease: 'Back.out', delay: (i - prev) * 90 });
+      } else if (!on && i < prev) {
+        // vida perdida: el relleno revienta (blanco, crece y se va) y queda la base vacía
+        this.tweens.killTweensOf(h.fill);
+        h.fill.setVisible(false).setScale(1);
+        const pop = this.heartShape(0xffffff).setPosition(h.x, h.y);
+        this.hearts.add(pop);
+        this.tweens.add({ targets: pop, scale: 2.1, alpha: 0, duration: 420, ease: 'Quad.out', onComplete: () => pop.destroy() });
+        this.tweens.add({ targets: h.base, scale: { from: 0.6, to: 1 }, duration: 300, ease: 'Back.out' });
+      } else h.fill.setVisible(on);
+    });
+    // la última vida late (dos golpes y una pausa, como un corazón)
+    const last = this.heartIcons[0].fill;
+    if (lives === 1 && !this.heartBeat) {
+      this.heartBeat = this.tweens.chain({
+        targets: last, loop: -1,
+        tweens: [
+          { scale: 1.22, duration: 110, ease: 'Quad.out' }, { scale: 1, duration: 130, ease: 'Quad.in' },
+          { scale: 1.14, duration: 100, ease: 'Quad.out' }, { scale: 1, duration: 160, ease: 'Quad.in' },
+          { scale: 1, duration: 520 },
+        ],
+      });
+    } else if (lives !== 1 && this.heartBeat) {
+      this.heartBeat.stop();
+      this.heartBeat = null;
+      if (lives > 0) last.setScale(1);
     }
   }
 

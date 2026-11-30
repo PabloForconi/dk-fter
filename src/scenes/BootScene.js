@@ -6,6 +6,9 @@ const SPRITES = { ...ENEMY_SPRITES, ...FAN_SPRITES };
 import { makeShadowTexture } from '../systems/Shadow.js';
 import { loadBackground } from '../systems/Background.js';
 import bangers from '@fontsource/bangers/files/bangers-latin-400-normal.woff2?url';
+import kanit from '@fontsource/kanit/files/kanit-latin-900-italic.woff2?url';
+import teko from '@fontsource/teko/files/teko-latin-600-normal.woff2?url';
+import sedgwick from '@fontsource/sedgwick-ave-display/files/sedgwick-ave-display-latin-400-normal.woff2?url';
 
 export default class BootScene extends Phaser.Scene {
   constructor() { super('boot'); }
@@ -21,7 +24,10 @@ export default class BootScene extends Phaser.Scene {
     this.load.json('duki_anims', 'assets/duki_anims.json');  // pivote y cantidad de frames
     this.load.json('duki_puntas', 'assets/duki_puntas.json');  // punta de cada cuadro (tools/puntas.mjs)
     this.load.json('duki_pies', 'assets/duki_pies.json');  // dónde apoya en cada cuadro, para la sombra (tools/pies.mjs)
-    this.load.font('Bangers', bangers, 'woff2');   // la fuente de los textos: tiene que estar antes de crearlos
+    this.load.font('Bangers', bangers, 'woff2');   // las fuentes de los textos: tienen que estar antes de crearlos (FONTS)
+    this.load.font('Kanit', kanit, 'woff2');   // la Black Italic (900): la única que se usa
+    this.load.font('Teko', teko, 'woff2');
+    this.load.font('Sedgwick Ave Display', sedgwick, 'woff2');
     loadBackground(this);
     for (const key of Object.keys(SPRITES)) this.load.multiatlas(key, `assets/${key}.json`, 'assets/');
   }

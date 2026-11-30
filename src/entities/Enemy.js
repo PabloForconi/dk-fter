@@ -118,7 +118,7 @@ export default class Enemy {
     this.pips = scene.add.graphics();
     this.pips.y = -440 * type.scale;
     // "!" mientras está en guardia esperando para contraatacar
-    this.warn = scene.add.text(0, -500 * type.scale, '!', textStyle(64, '#ffd166')).setOrigin(0.5).setVisible(false);
+    this.warn = scene.add.text(0, -500 * type.scale, '!', textStyle(64, '#ffd166', 8, { font: 'cartel' })).setOrigin(0.5).setVisible(false);
     this.root.add([this.shadow, this.body, this.pips, this.warn]);
     this.drawPips();
   }

@@ -74,7 +74,7 @@ export class Bystander extends Prop {
       this.body.add([g, this.flashDot]);
     }
     // sin cartel (el usuario no quiere textos que expliquen): solo aparece "¡EY!" cuando le pegás
-    this.label = scene.add.text(0, this.spr ? -405 : -450, '', textStyle(30, '#ff3c5a', 6)).setOrigin(0.5).setVisible(false);
+    this.label = scene.add.text(0, this.spr ? -405 : -450, '', textStyle(30, '#ff3c5a', 6, { font: 'calle' })).setOrigin(0.5).setVisible(false);
     this.shadow = addShadow(scene, SHADOWS.fanX * (side < 0 ? 1 : -1), SHADOWS.y, SHADOWS.fan);
     this.root.add([this.shadow, this.body, this.label]);
   }
