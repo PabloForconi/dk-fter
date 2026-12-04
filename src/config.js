@@ -21,11 +21,14 @@ export function setPlayerX(x) { PLAYER_X = x; }
 // lado que lo trae de vuelta ('bias': a 'limit', 0.5 + bias/2 de probabilidad del lado del centro)
 export const TRAVEL = {
   enabled: true,
-  // (v0.24: 30/60/50/90/15 con soft 100: casi no se movía del centro)
-  punch: 45, oneTwo: 80, kick: 75, heavy: 130, whiff: 20,   // px que avanza cada golpe (pesado y remate: heavy)
+  // (v0.24: 30/60/50/90/15 con soft 100: casi no se movía del centro; v0.24.1: 45/75/130/20)
+  // px que avanza cada golpe (pesado y remate: heavy; al aire, whiff). Lo que no puede avanzar antes del golpe (el
+  // enemigo está pegado) lo avanza después del contacto, siguiendo al enemigo hasta donde lo empujó (follow)
+  punch: 60, kick: 100, heavy: 160, whiff: 0,   // al aire no avanza: solo si conecta (pedido del usuario)
   soft: 220,
   limit: 600,
   bias: 0.7,
+  followTime: 0.2,       // s del avance después del contacto (follow)
   camLerp: 0.05,         // cuánto se acerca la cámara a Duki por cuadro (a 60 fps): menos, más retraso
   moveTime: 0.12,        // s mínimos del deslizamiento cuando no hay paso (se ve el avance)
 };
@@ -197,7 +200,11 @@ export const STRIKES = {
   kickfin: { key: 'kickfin', type: 'kick',  finisher: true, commit: true, speed: 1.3, damage: 99, knockback: 380, sweep: true },
   // Animaciones nuevas (videos de Magnific): ver ACCIONES más abajo para cuándo sale cada una
   // uno-dos con paso: jab y directo en una animación, dos impactos (contactFrame y contactFrame2, medidos al cargar)
-  uno_dos:        { key: 'uno_dos',        type: 'punch', contactTime: 0.08, recoverSpeed: 1.3, damage: 1, knockback: 30, hits: 2, knockback2: 80 },
+  // uno-dos: un toque, un golpe (split): el primer toque tira el jab y Duki se queda en el cuadro holdFrame (entre las
+  // dos piñas) holdWait s; si tocás de nuevo hacia el mismo enemigo sale el directo desde ahí (el segundo impacto), si no
+  // vuelve a la guardia. Antes un toque tiraba las dos piñas y se sentía raro
+  uno_dos:        { key: 'uno_dos',        type: 'punch', contactTime: 0.08, recoverSpeed: 1.3, damage: 1, knockback: 30, hits: 2, knockback2: 80,
+                    split: true, holdFrame: 9, holdWait: 0.4 },
   pina_baja:      { key: 'pina_baja',      type: 'punch', contactTime: 0.1,  recoverSpeed: 1.5, damage: 1, knockback: 70, step: 210 },   // se tira adelante: paso largo (al de la guardia lo empujan sus bloqueos)
   frontal_arriba: { key: 'frontal_arriba', type: 'kick',  contactTime: 0.16, recoverSpeed: 1.1, damage: 2, knockback: 100 },   // más lenta: que se vea la patada (el saltarín queda enganchado en el aire mientras)
   volado:         { key: 'volado',         type: 'punch', finisher: true, commit: true, speed: 1.3, damage: 99, knockback: 300 },
@@ -334,7 +341,7 @@ export const ENEMY = {
   contactDist: 190,      // distancia al centro desde la que pegan
   spacing: 170,          // separación entre enemigos que hacen fila del mismo lado (a 100 se veían encimados)
   // al morir salen despedidos base + knockback * perKnock px (antes 520 + 2x: volaban muy lejos); con la botella, 'bottle'
-  deathFly: { base: 260, perKnock: 1.1, bottle: 140 },
+  deathFly: { base: 360, perKnock: 1.4, bottle: 140 },   // (v0.24.1: 260 + 1,1x, quedó corto)
   recoilDist: 90,        // cuánto retroceden después de pegar
   recoverTime: 0.22,     // pausa después de pegar antes de volver a avanzar
   hurtTime: 0.16,        // aturdimiento al recibir un golpe
@@ -689,6 +696,7 @@ export const ENEMY_SPRITES = {
     // trota: casi siempre está en el aire, y con un pie apoyado ese pie se corre ~19 px por cuadro (node
     // tools/pasos.mjs; la calibración automática daba menos y patinaba): avanza parejo
     walkSteps: Array(54).fill(19),
+    walk1x: true,       // camina a la velocidad del video (~480 px/s; antes 375 x la oleada: la animación iba a 0,8-0,9x)
     runSpeed: 456,      // (no corre: la caminata a 1x, 19 px por cuadro)
     offsets: { walk: -12, run: -12, fly: -14 },
     // medido de los cuadros (centro de lo que pisa en los 25 px de abajo): parado, cubriéndose y doblado las botas
@@ -835,6 +843,7 @@ export const CAMERA = {
   slowShift: 150,         // la cámara se corre hacia el lado del golpe
   slowFocusY: 690,        // en cámara lenta esta altura (centro de Duki) queda en el medio de la pantalla, entre las franjas
   slowFocusCloseY: 600,   // ...y en el plano más cerrado, esta (pecho y cara)
+  slowLiftFollow: 0.8,    // en cámara lenta el encuadre sube con Duki cuando salta (patada voladora: ~236 px), esta parte
   slowLerp: 0.85,
   // Poder: se acerca durante la patada lenta, al impacto se aleja más que lo normal y vuelve
   powerZoomIn: 0.38,      // extra sobre baseZoom mientras carga

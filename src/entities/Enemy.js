@@ -101,6 +101,8 @@ export default class Enemy {
       // velocidad (px/s) a la que avanza la caminata a 1x: lo que suman sus pasos por vuelta, a 24 fps
       const st = this.spr.walkSteps;
       this.walkNatural = (st.reduce((a, b) => a + b, 0) / st.length) * 24 * type.scale;
+      // walk1x: camina siempre a la velocidad del video (la animación a 1x), sin la dificultad de la oleada
+      if (this.spr.walk1x) this.speed = this.walkNatural;
       // cómo se acerca (walk, run o walkRun): los primeros de la partida (type.firstWalkers) caminando, después de
       // la bolsa type.approachBag (GameScene.nextApproach: todas las formas antes de repetir); sin bolsa, sorteado
       // con los pesos de type.approach. Después de pegar o de recibir un golpe (calm) vuelve solo caminando

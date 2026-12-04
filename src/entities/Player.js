@@ -16,6 +16,10 @@ export default class Player {
       .setDepth(10);
     this.face(1);
     this.idle();
+    // golpe partido (uno-dos): se queda en holdFrame esperando el segundo toque
+    this.sprite.on('animationupdate', (anim, frame) => {
+      if (this.holdFrame != null && anim.key === this.holdKey && frame.index - 1 >= this.holdFrame) { this.holdFrame = null; this.sprite.anims.pause(); }
+    });
     this.sprite.on('animationcomplete', (anim) => {
       if (anim.key === 'idle') return;
       // perdió la última vida: se queda en el último cuadro del golpe que recibió
@@ -28,7 +32,7 @@ export default class Player {
 
   // Siempre a velocidad 1: si no, Phaser le deja la velocidad del último golpe (timeScale) y el idle
   // se ve acelerado o lento según lo que hayas hecho antes
-  idle() { this.sprite.play({ key: 'idle', timeScale: 1 }); }
+  idle() { this.holdFrame = null; this.sprite.play({ key: 'idle', timeScale: 1 }); }
   celebrate() { if (this.scene.anims.exists('festejo')) this.sprite.play({ key: 'festejo', timeScale: ACCIONES.festejo.speed ?? 1 }); }
 
   face(dir) {
@@ -41,10 +45,14 @@ export default class Player {
   // Golpe normal: la animación completa, acelerada para llegar al contacto en 'windup' segundos.
   // Después del contacto (afterContact) sigue a recoverSpeed. Remate en cámara lenta (slow): completo a strike.speed.
   // Cada toque reinicia la animación: el input nunca espera a que termine el golpe anterior.
+  // startFrame: arranca desde ese cuadro (el directo del uno-dos sale desde donde quedó el jab); holdFrame: se queda ahí
   strike(strike, windup) {
-    const speed = strike.slow ? strike.speed : strike.contactFrame / (ANIM_FPS * windup);
+    const from = strike.startFrame ?? 0;
+    const speed = strike.slow ? strike.speed : Math.max(1, strike.contactFrame - from) / (ANIM_FPS * windup);
     this.recoverSpeed = strike.slow ? strike.speed : strike.recoverSpeed;
-    this.sprite.play({ key: strike.key, timeScale: speed });
+    this.holdFrame = strike.holdFrame ?? null;
+    this.holdKey = strike.key;
+    this.sprite.play({ key: strike.key, timeScale: speed, startFrame: from });
   }
 
   afterContact() {
@@ -76,6 +84,7 @@ export default class Player {
       lift = Math.max(0, -f[2] * sc);
       if (f[0] !== null) { this.lastCx = cx; this.lastW = w; }
     }
+    this.lift = lift;   // cuánto está en el aire (la cámara lenta lo sigue)
     const air = Math.max(SHADOWS.dukiAirMin, 1 - lift / SHADOWS.dukiAirHeight);
     const k = Math.min(1, dt * SHADOWS.dukiFollow), sh = this.shadow;
     // relativa a Duki (en el mundo quedaba atrás en los pasos rápidos)
@@ -108,6 +117,7 @@ export default class Player {
 
   hurt(invulnSeconds, anim, side) {
     // Animación de golpe recibido (un toque la corta, como cualquier golpe)
+    this.holdFrame = null;
     if (anim && this.scene.anims.exists(anim)) {
       if (side) this.face(side);
       this.sprite.play({ key: anim, timeScale: ACCIONES.hurtSpeed });

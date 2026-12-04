@@ -214,6 +214,9 @@ export default class GameScene extends Phaser.Scene {
     this.burstLeft = 0; this.nextBurst = null; this.burstReady = true;   // tandas (updateSpawner)
     this.opening = OPENING.enabled ? { step: 0, wait: OPENING.firstDelay } : null;   // los tres primeros zombies (updateOpening)
     this.alt = { punch: -1, kick: -1 };  // alternancia de variantes por tipo
+    this.firstAlt = { punch: -1, kick: -1 };   // con qué variante arrancó cada tipo en la última cadena
+    this.chainTypes = new Set();
+    this.oneTwo = null;   // uno-dos partido esperando el segundo toque
     this.pending = null;      // golpe en vuelo: { target, strike, at, stepped }
     this.bottleHit = null;    // jab en vuelo hacia una botella: { bottle, at }
     this.slowUntil = 0;       // cámara lenta de remate (dura toda la animación del remate)
@@ -331,7 +334,13 @@ export default class GameScene extends Phaser.Scene {
     const type = target.front() < COMBO.punchFront ? 'punch' : 'kick';
     this.chainIdx = t - this.chainLast < COMBO.chainWindow ? this.chainIdx + 1 : 0;
     this.chainLast = t;
-    let strike = STRIKES[CHAINS[type][this.alt[type] = (this.alt[type] + 1) % CHAINS[type].length]];
+    // El primero de cada tipo en una cadena nueva también alterna entre cadenas (si no, con zombies de dos golpes
+    // salía siempre jab y directo, o siempre la misma patada: cada cadena arrancaba igual)
+    if (this.chainIdx === 0) this.chainTypes = new Set();
+    const nVar = CHAINS[type].length;
+    if (!this.chainTypes.has(type)) { this.chainTypes.add(type); this.alt[type] = this.firstAlt[type] = (this.firstAlt[type] + 1) % nVar; }
+    else this.alt[type] = (this.alt[type] + 1) % nVar;
+    let strike = STRIKES[CHAINS[type][this.alt[type]]];
     // Acciones especiales según la situación (ACCIONES en config.js)
     // ¿llega? (alcance + paso + lo que se puede acercar el enemigo); algunos golpes traen un paso más largo
     const reaches = (s) => s.reach - COMBO.overlap + (s.step ?? COMBO.maxStep) + COMBO.enemySlack >= target.front();
@@ -342,6 +351,16 @@ export default class GameScene extends Phaser.Scene {
     // salía sin alcanzar, la bloqueaba y se quedaba cubierto en vez de doblarse)
     const gb = STRIKES[ACCIONES.guardBreak];
     if (target.guarding && target.blocks + (gb.hits ?? 1) >= target.guardHits && reaches(gb)) strike = gb;
+    // Uno-dos partido (un toque, un golpe): si quedó esperando el segundo toque hacia este mismo enemigo, sale el
+    // directo desde el cuadro donde quedó (si no llega, lo que tocaba)
+    const ot = this.oneTwo;
+    this.oneTwo = null;
+    if (ot && ot.target === target && t < ot.until && strike !== gb) {
+      const u = STRIKES.uno_dos;
+      const second = { ...u, second: true, split: false, hits: 1, holdFrame: null, startFrame: ot.frame,
+        contactFrame: u.contactFrame2, reach: u.reach2 ?? u.reach, knockback: u.knockback2 ?? u.knockback };
+      if (reaches(second)) strike = second;
+    }
 
     // Pesado o remate: uno al azar entre los que llegan (los nuevos tienen alcances distintos).
     // De piña depende de la altura: contra los más altos el uppercut, contra los de su estatura el puño giratorio
@@ -410,8 +429,9 @@ export default class GameScene extends Phaser.Scene {
     // (al saltarín interceptado no: Duki salta en el lugar y él sigue su salto)
     // Avance (TRAVEL): Duki se corre hacia el lado del golpe y se queda ahí; nunca tanto que quede encimado al enemigo
     // (como mucho lo que le sobra al golpe más lo que se puede correr al enemigo para atrás)
-    const adv = air || strike.power ? 0
-      : this.advance(side, this.travelFor(strike), Math.max(0, target.front() - (strike.reach - COMBO.overlap) + COMBO.maxPushBack));
+    // (lo que no pudo avanzar porque el enemigo está pegado lo avanza después del contacto, siguiéndolo: follow)
+    const want = air || strike.power ? 0 : this.travelFor(strike);
+    const adv = want ? this.advance(side, want, Math.max(0, target.front() - (strike.reach - COMBO.overlap) + COMBO.maxPushBack)) : 0;
     const gap = air ? 0 : target.front() - (strike.reach - COMBO.overlap);
     const step = Phaser.Math.Clamp(gap, 0, strike.step ?? COMBO.maxStep);
     const rest = air ? 0 : Phaser.Math.Clamp(gap - step, -COMBO.maxPushBack, COMBO.enemySlack);
@@ -426,8 +446,8 @@ export default class GameScene extends Phaser.Scene {
     // el de guardia se cubre ya de un golpe común (llega cubierto al contacto, no se cubre después); del que le rompe
     // la guardia no (la piña baja entra por debajo: se veía cubrirse y recién después doblarse)
     if (!air && target.guarding && !(strike.finisher || strike.heavy || strike.power)
-      && target.blocks + (strike.hits ?? 1) < target.guardHits) target.braceFor(windup);
-    this.pending = { target, strike, at: t + windup, stepped: step > 1, perfect };
+      && target.blocks + (strike.split ? 1 : strike.hits ?? 1) < target.guardHits) target.braceFor(windup);
+    this.pending = { target, strike, at: t + windup, stepped: step > 1, perfect, follow: strike.slow ? 0 : want - adv };
     // movimiento largo a velocidad normal: no se corta hasta haber completado buena parte de la recuperación
     if (strike.commit && !strike.slow) {
       const after = Math.max(0, (strike.frameCount ?? 0) - (strike.contactFrame ?? 0)) / (ANIM_FPS * (strike.recoverSpeed || 1));
@@ -579,7 +599,6 @@ export default class GameScene extends Phaser.Scene {
   travelFor(strike) {
     if (!TRAVEL.enabled) return 0;
     if (strike.finisher || strike.heavy || strike.slow) return TRAVEL.heavy;
-    if ((strike.hits ?? 1) > 1) return TRAVEL.oneTwo;
     return strike.type === 'kick' ? TRAVEL.kick : TRAVEL.punch;
   }
 
@@ -632,11 +651,13 @@ export default class GameScene extends Phaser.Scene {
   }
 
   resolveHit() {
-    const { target, strike, stepped, perfect } = this.pending;
+    const { target, strike, stepped, perfect, follow } = this.pending;
     this.pending = null;
     this.player.afterContact();
-    // Golpe doble (uno-dos): después del primer impacto queda pendiente el segundo, al ritmo de la animación
-    const second = strike.hits === 2 && !strike.second && target.alive;
+    // Golpe doble: después del primer impacto queda pendiente el segundo, al ritmo de la animación. El uno-dos es
+    // partido (split): queda esperando el segundo toque (onInput) en su holdFrame
+    const second = strike.hits === 2 && !strike.second && !strike.split && target.alive;
+    if (strike.split && !strike.second) this.oneTwo = { target, frame: strike.holdFrame, until: this.now() + strike.holdWait };
     if (stepped && !second) this.player.returnHome(strike.slow ? 400 : 90);
     if (!target.alive) return;
 
@@ -650,6 +671,11 @@ export default class GameScene extends Phaser.Scene {
     if (perfect) this.perfectHit(target);
     victims.forEach((v, i) => this.hitEnemy(v, strike, i));
     if (strike.finisher) this.bump('finishers');
+    // lo que le faltó avanzar (el enemigo estaba pegado): sigue al enemigo hasta donde lo empujó (o lo que falte, si murió)
+    if (follow > 0.5) {
+      const d = this.advance(target.side, Math.min(follow, target.alive ? target.lastKb ?? 0 : follow));
+      if (d > 0.5) this.player.stepTo(PLAYER_X, TRAVEL.followTime * 1000);
+    }
 
     const big = strike.finisher || strike.heavy;
     const heavy = strike.type === 'kick' || big;
@@ -671,6 +697,7 @@ export default class GameScene extends Phaser.Scene {
 
   hitEnemy(target, strike, order) {
     target.locked = false;
+    target.lastKb = 0;   // cuánto lo empujó este golpe (Duki lo sigue: follow en resolveHit)
     this.fanGrace(target.side, BYSTANDER.hitGrace);
     const hx = target.x - target.side * 40;
     const hy = FLOOR_Y - (strike.type === 'kick' ? 230 : 290) * target.type.scale + Math.min(0, target.body.y);   // en el aire, más arriba
@@ -719,6 +746,7 @@ export default class GameScene extends Phaser.Scene {
     // (la patada común sí lo puede sacar un poco, COMBO.kickBeyond: su diferencia con la piña es que te da aire)
     const beyond = strike.type === 'kick' && !strike.finisher && !strike.heavy ? COMBO.kickBeyond : 0;
     const kb = Math.max(0, Math.min(strike.knockback, PLAYER.attackRange - 30 + beyond - target.dist())) * (target.type.boss ? BOSS.kbMul : 1);
+    target.lastKb = kb;
     const killed = target.takeHit(strike, kb);
     sound.hit(strike.type, killed, strike.finisher || strike.heavy);
     this.addPower(POWER.perHit + (killed ? POWER.perKill : 0));
@@ -1278,6 +1306,7 @@ export default class GameScene extends Phaser.Scene {
     const anim = side ? ACCIONES.hurt[donde ?? (Math.random() < 0.5 ? 'cara' : 'cuerpo')] : null;
     this.commitUntil = 0;   // le pegaron: se corta el movimiento largo y el toque guardado
     this.bufferedSide = null;
+    this.oneTwo = null;
     if (this.pending) this.flushPending();
     this.player.hurt(PLAYER.invulnAfterHit, anim, side);   // parpadea mientras es invulnerable
     this.cameras.main.shake(CAMERA.hurtShakeTime * 1000, CAMERA.hurtShake);
@@ -1676,6 +1705,10 @@ export default class GameScene extends Phaser.Scene {
       this.bufferedSide = null;
       if (this.mode === 'playing') this.onInput(side);
     }
+    // uno-dos partido: si no llegó el segundo toque a tiempo, de la pausa entre las dos piñas vuelve a la guardia
+    if (this.oneTwo && t >= this.oneTwo.until) this.oneTwo = null;
+    const pa = this.player.sprite.anims;
+    if (!this.oneTwo && this.mode === 'playing' && pa.currentAnim?.key === STRIKES.uno_dos.key && pa.isPaused) this.player.idle();
     // el jab llegó a la botella: rebota
     if (this.bottleHit && t >= this.bottleHit.at) {
       const b = this.bottleHit.bottle;
@@ -1823,7 +1856,9 @@ export default class GameScene extends Phaser.Scene {
     // En el festejo también, con Duki entero.
     const blendK = !slowCam && festBack ? CAMERA.festejoLerp : 0.85;
     // la altura de encuadre cambia suave (de la cámara lenta al festejo daba un tirón)
-    const focusTarget = slowCam ? this.slowFocus ?? CAMERA.slowFocusY : festOn ? CAMERA.festejoFocusY : this.camFocus;
+    // (en cámara lenta sube con Duki cuando salta, salvo en el FLOW, que tiene su encuadre)
+    const lift = this.powerCam ? 0 : (this.player.lift ?? 0) * CAMERA.slowLiftFollow;
+    const focusTarget = slowCam ? (this.slowFocus ?? CAMERA.slowFocusY) - lift : festOn ? CAMERA.festejoFocusY : this.camFocus;
     if (focusTarget != null) this.camFocus = this.camFocus == null ? focusTarget : this.camFocus + (focusTarget - this.camFocus) * (1 - Math.pow(blendK, dt * 60));
     this.slowBlend = (this.slowBlend || 0) + ((slowCam || festOn ? 1 : 0) - (this.slowBlend || 0)) * (1 - Math.pow(blendK, dt * 60));
     const normalY = (CAMERA.focusY - H / 2) * (1 - 1 / zoom);
