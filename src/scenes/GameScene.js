@@ -10,6 +10,9 @@ import Player from '../entities/Player.js';
 import Enemy from '../entities/Enemy.js';
 import { Bystander, Bottle } from '../entities/Props.js';
 
+// Color de un efecto: uno solo o una lista (cada pieza elige uno al azar)
+const pickTint = (t) => (Array.isArray(t) ? Phaser.Utils.Array.GetRandom(t) : t);
+
 // Modos: 'ready' (pantalla de inicio) · 'intro' (la cámara se aleja) · 'playing' · 'over'
 export default class GameScene extends Phaser.Scene {
   constructor() { super('game'); }
@@ -326,7 +329,10 @@ export default class GameScene extends Phaser.Scene {
     if (target.type.jumps) strike = STRIKES[ACCIONES.antiJump];
     else if (type === 'kick' && target.front() < COMBO.punchFront + ACCIONES.longPunch) strike = STRIKES.uno_dos;
     // el que termina de romper la guardia es la piña baja (también si la rompería el segundo impacto del uno-dos)
-    if (target.guarding && target.blocks + (strike.hits ?? 1) >= target.guardHits && reaches(STRIKES[ACCIONES.guardBreak])) strike = STRIKES[ACCIONES.guardBreak];
+    // (la piña baja es un solo golpe: sale solo si ella misma termina de romperla; antes contaba los dos del uno-dos y
+    // salía sin alcanzar, la bloqueaba y se quedaba cubierto en vez de doblarse)
+    const gb = STRIKES[ACCIONES.guardBreak];
+    if (target.guarding && target.blocks + (gb.hits ?? 1) >= target.guardHits && reaches(gb)) strike = gb;
 
     // Pesado o remate: uno al azar entre los que llegan (los nuevos tienen alcances distintos).
     // De piña depende de la altura: contra los más altos el uppercut, contra los de su estatura el puño giratorio
@@ -403,6 +409,10 @@ export default class GameScene extends Phaser.Scene {
     this.player.strike(strike, windup);
     sound.swing(strike.type);
     if (!air) target.locked = true;
+    // el de guardia se cubre ya de un golpe común (llega cubierto al contacto, no se cubre después); del que le rompe
+    // la guardia no (la piña baja entra por debajo: se veía cubrirse y recién después doblarse)
+    if (!air && target.guarding && !(strike.finisher || strike.heavy || strike.power)
+      && target.blocks + (strike.hits ?? 1) < target.guardHits) target.braceFor(windup);
     this.pending = { target, strike, at: t + windup, stepped: step > 1, perfect };
     // movimiento largo a velocidad normal: no se corta hasta haber completado buena parte de la recuperación
     if (strike.commit && !strike.slow) {
@@ -632,13 +642,14 @@ export default class GameScene extends Phaser.Scene {
         this.maxCombo = Math.max(this.maxCombo, this.combo);
         this.addPower(POWER.perHit * 0.5);
         sound.block(broke);
-        this.sparks(ex, ey, 0x7fd7ff, broke ? 18 : 10);
+        const gc = broke ? FX.guardBreak : FX.guardBlock;
+        this.sparks(ex, ey, gc, broke ? 18 : 10);
         if (broke) {
-          // la guardia revienta como vidrio: el destello celeste y los pedazos sueltos que salen hacia donde va el golpe
-          this.fx(ex, ey, 'destello_0', { scale: 0.36, dur: 220, spin: true, tint: 0x9fe3ff });
-          this.shards(ex, ey, target.side, 'esquirlas', 10, { angle: aim, spread: 1.1, speed: [320, 680], scale: 0.4, tint: 0x9fe3ff, life: 0.7 });
+          // la guardia revienta: el destello y los pedazos sueltos que salen hacia donde va el golpe (colores de FX.guardBreak)
+          this.fx(ex, ey, 'destello_0', { scale: 0.36, dur: 220, spin: true, tint: gc });
+          this.shards(ex, ey, target.side, 'esquirlas', 10, { angle: aim, spread: 1.1, speed: [320, 680], scale: FX.breakScale, tint: gc, life: 0.7 });
         }
-        else this.sparkle(ex, ey, aim, target.side, 0x9fe3ff);   // destello celeste contra la guardia
+        else this.sparkle(ex, ey, aim, target.side, gc);   // destello contra la guardia (FX.guardBlock)
         if (broke) this.bump('guards');   // sin cartel ¡ROTA! (pedido del usuario)
         this.bump('combo', this.combo);
         return;
@@ -756,7 +767,7 @@ export default class GameScene extends Phaser.Scene {
       const s = scale * FX.scale * Phaser.Math.FloatBetween(0.7, 1.2);
       let spin = Phaser.Math.FloatBetween(-14, 14);
       const img = this.fxObj(this.add.image(x, y, 'fx', Phaser.Utils.Array.GetRandom(keys))).setDepth(12).setScale(s).setRotation(Math.random() * 6.3);
-      if (tint) img.setTint(tint);
+      if (tint) img.setTint(pickTint(tint));
       let px = x, py = y, pvx = vx, pvy = vy, last = 0;
       this.particleTween({
         from: 0, to: life, duration: life * 1000,
@@ -785,7 +796,7 @@ export default class GameScene extends Phaser.Scene {
       const d = Phaser.Math.Between(dist[0], dist[1]), s = scale * FX.scale * Phaser.Math.FloatBetween(0.7, 1.15);
       const img = this.fxObj(this.add.image(x, y, 'fx', Phaser.Utils.Array.GetRandom(keys))).setDepth(depth).setScale(s)
         .setRotation(Math.random() * Math.PI * 2);
-      if (tint) img.setTint(tint);
+      if (tint) img.setTint(pickTint(tint));
       const tx = x + Math.cos(a) * d, ty = y + Math.sin(a) * d * (Math.sin(a) < 0 ? 1 + up : 1);
       this.particleTween({ targets: img, x: tx, duration: dur, ease: 'Cubic.out' });
       this.particleTween({ targets: img, y: ty, duration: dur * 0.55, ease: 'Cubic.out',
@@ -803,7 +814,7 @@ export default class GameScene extends Phaser.Scene {
     scale *= FX.scale;
     const img = this.fxObj(this.add.image(x, y, 'fx', key)).setOrigin(0.5, originY).setDepth(depth).setAlpha(alpha).setScale(scale * popFrom).setFlipX(flip);
     if (rot != null) img.setRotation(rot);
-    if (tint) img.setTint(tint);
+    if (tint) img.setTint(pickTint(tint));
     if (spin) img.setRotation(Math.random() * Math.PI * 2);
     const inMs = popMs ?? dur * 0.3;
     this.tweens.add({ targets: img, scale, duration: inMs, ease: 'Back.out' });
@@ -1703,11 +1714,11 @@ export default class GameScene extends Phaser.Scene {
 
   sparks(x, y, color, count) {
     const k = FX.scale;   // mismo tamaño general que los efectos de la hoja
-    const ring = this.fxObj(this.add.circle(x, y, 20 * k)).setStrokeStyle(2.5 * k, color, 0.9).setDepth(12);   // aro fino
+    const ring = this.fxObj(this.add.circle(x, y, 20 * k)).setStrokeStyle(2.5 * k, pickTint(color), 0.9).setDepth(12);   // aro fino
     this.tweens.add({ targets: ring, scale: 3, alpha: 0, duration: 220, onComplete: () => ring.destroy() });
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2, d = Phaser.Math.Between(60, 150) * k;
-      const s = this.fxObj(this.add.rectangle(x, y, Phaser.Math.Between(10, 22) * k, 5 * k, color)).setDepth(12).setRotation(a);
+      const s = this.fxObj(this.add.rectangle(x, y, Phaser.Math.Between(10, 22) * k, 5 * k, pickTint(color))).setDepth(12).setRotation(a);
       this.tweens.add({
         targets: s, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, alpha: 0, scaleX: 0.2,
         duration: Phaser.Math.Between(200, 320), ease: 'Cubic.out', onComplete: () => s.destroy(),

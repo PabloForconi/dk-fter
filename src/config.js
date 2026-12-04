@@ -208,6 +208,11 @@ export const FINISHERS = {      // golpe pesado (cada HEAVY.every) y remate: uno
 // Efectos de la hoja de efectos (tools/fx.mjs): tamaño general de todos
 export const FX = {
   scale: 0.72,
+  // golpe contra la guardia del policía (destello y chispas) y la guardia cuando se rompe (destello, chispas y
+  // pedazos): cada partícula toma uno de estos colores al azar (antes celeste). breakScale: tamaño de los pedazos
+  guardBlock: [0xa79d97],             // #81736a aclarado (pedido del usuario)
+  guardBreak: [0xa79d97, 0x928688],   // #81736a y #635255 aclarados
+  breakScale: 0.3,
 };
 
 export const ACCIONES = {
@@ -531,7 +536,7 @@ export const ENEMY_TYPES = {
             firstWalkers: [3, 3], approachBag: ['walk', 'run', 'walkRun'] },
   runner: { hp: [2, 2], speed: 580, attackTime: 0.32, color: 0xf6ae2d, scale: 0.92, score: 150, unlockKills: 5,  weight: 3 },
   feint:  { hp: [2, 3], speed: 340, attackTime: 0.36, color: 0xe86fd0, scale: 0.96, score: 200, unlockKills: 8,  weight: 2, intro: true, feints: [1, 2] },
-  guard:  { hp: [3, 4], speed: 340, attackTime: 0.44, color: 0x3fa34d, scale: 1.05, score: 250, unlockKills: 14, weight: 2, intro: true, guard: true, guardHits: [2, 3],
+  guard:  { hp: [3, 4], speed: 375, attackTime: 0.44, color: 0x3fa34d, scale: 1.05, score: 250, unlockKills: 14, weight: 2, intro: true, guard: true, guardHits: [2, 3],
             sprite: ['policia'], rush: false },   // sin embestida: no tiene video de correr y al final trotaba a 1,9x
   thrower: { hp: [2, 2], speed: 300, attackTime: 0.42, color: 0xb5651d, scale: 0.98, score: 200, unlockKills: 20, weight: 1.5, intro: true, bottles: [2, 3] },
   jumper:  { hp: [2, 2], speed: 420, attackTime: 0.36, color: 0x29e7cd, scale: 0.9,  score: 200, unlockKills: 28, weight: 1.5, intro: true, jumps: true },

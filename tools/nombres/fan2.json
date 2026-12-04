@@ -3,7 +3,7 @@
  "videos": [
   {
    "clave": "fan2_selfie",
-   "video": "magnific_fan-pose_WDw2I1ZcXe.mov",
+   "video": "magnific_fan-pose_WDw2I1ZcXe_cutout.mov",
    "nombre": "Fan 2: espera con el celu (de ida y vuelta)",
    "accion": "fan2_espera",
    "loop": true,
@@ -13,7 +13,7 @@
     "--espejar",
     "--ref",
     "0",
-    "--mate"
+    "--alfa"
    ],
    "desde": 0,
    "hasta": 12,
@@ -43,11 +43,12 @@
     2,
     1
    ],
-   "fijo": true
+   "fijo": true,
+   "nota": "video ya sin fondo (_cutout, ProRes con alfa): --alfa usa su transparencia"
   },
   {
    "clave": "fan2_camina",
-   "video": "magnific_fan-pose-performs-a-full-walk_6Ak7lXMiJO.mov",
+   "video": "magnific_fan-pose-performs-a-full-walk_6Ak7lXMiJO_cutout.mov",
    "nombre": "Fan 2: camina",
    "accion": "fan2_camina",
    "loop": true,
@@ -57,15 +58,16 @@
     "--espejar",
     "--ref",
     "0",
-    "--mate"
+    "--alfa"
    ],
    "desde": 25,
    "hasta": 68,
-   "fijo": true
+   "fijo": true,
+   "nota": "video ya sin fondo (_cutout, ProRes con alfa): --alfa usa su transparencia"
   },
   {
    "clave": "fan2_corre",
-   "video": "magnific_fan-pose-runs-facing-left_gOakHcqSXO.mov",
+   "video": "magnific_fan-pose-runs-facing-left_gOakHcqSXO_cutout.mov",
    "nombre": "Fan 2: corre",
    "accion": "fan2_corre",
    "loop": true,
@@ -77,15 +79,16 @@
     "0",
     "--lienzo",
     "3",
-    "--mate"
+    "--alfa"
    ],
    "desde": 12,
    "hasta": 35,
-   "fijo": true
+   "fijo": true,
+   "nota": "video ya sin fondo (_cutout, ProRes con alfa): --alfa usa su transparencia"
   },
   {
    "clave": "fan2_fotos",
-   "video": "magnific_fan-pose_Bh3Tnl5oQR.mov",
+   "video": "magnific_fan-pose_Bh3Tnl5oQR_cutout.mov",
    "nombre": "Fan 2: levanta el celu para sacar fotos",
    "accion": "fan2_fotos",
    "opciones": [
@@ -94,15 +97,16 @@
     "--espejar",
     "--ref",
     "0",
-    "--mate"
+    "--alfa"
    ],
    "desde": 2,
    "hasta": 12,
-   "fijo": true
+   "fijo": true,
+   "nota": "video ya sin fondo (_cutout, ProRes con alfa): --alfa usa su transparencia"
   },
   {
    "clave": "fan2_fotos",
-   "video": "magnific_fan-pose_Bh3Tnl5oQR.mov",
+   "video": "magnific_fan-pose_Bh3Tnl5oQR_cutout.mov",
    "nombre": "Fan 2: saca fotos (loop)",
    "accion": "fan2_fotosloop",
    "loop": true,
@@ -112,15 +116,16 @@
     "--espejar",
     "--ref",
     "0",
-    "--mate"
+    "--alfa"
    ],
    "desde": 13,
    "hasta": 42,
-   "fijo": true
+   "fijo": true,
+   "nota": "video ya sin fondo (_cutout, ProRes con alfa): --alfa usa su transparencia"
   },
   {
    "clave": "fan2_golpe",
-   "video": "magnific_fan-pose_Syf1qeDUb8.mov",
+   "video": "magnific_fan-pose_Syf1qeDUb8_cutout.mov",
    "nombre": "Fan 2: recibe golpe",
    "accion": "fan2_golpe",
    "opciones": [
@@ -131,8 +136,7 @@
     "0",
     "--lienzo",
     "3",
-    "--quitar-efecto",
-    "--mate"
+    "--alfa"
    ],
    "desde": 9,
    "hasta": 24,
@@ -151,11 +155,12 @@
     22,
     24
    ],
-   "fijo": true
+   "fijo": true,
+   "nota": "video ya sin fondo (_cutout, ProRes con alfa): --alfa usa su transparencia"
   },
   {
    "clave": "fan2_selfie",
-   "video": "magnific_fan-pose_WDw2I1ZcXe.mov",
+   "video": "magnific_fan-pose_WDw2I1ZcXe_cutout.mov",
    "nombre": "Fan 2: selfie",
    "accion": "fan2_selfie",
    "opciones": [
@@ -164,7 +169,7 @@
     "--espejar",
     "--ref",
     "0",
-    "--mate"
+    "--alfa"
    ],
    "desde": 14,
    "hasta": 96,
@@ -210,7 +215,8 @@
     93,
     96
    ],
-   "fijo": true
+   "fijo": true,
+   "nota": "video ya sin fondo (_cutout, ProRes con alfa): --alfa usa su transparencia"
   }
  ]
 }

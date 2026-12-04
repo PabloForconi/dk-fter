@@ -126,11 +126,15 @@ const from = list ? Math.min(...list) : +opt('desde', 0), to = list ? Math.max(.
 const ref = +opt('ref', list ? list[0] : from);
 const outDir = path.join(opt('out', CUADROS_DUKI), name);
 
-// Lee los cuadros del video de a uno (RGB) y llama a fn(rgb, índice)
+// --alfa: el video ya viene sin fondo (ProRes 4444 con transparencia, los _cutout de Magnific): se usa su alfa tal
+// cual, sin placa de fondo ni sombra
+const ALFA = flag('alfa');
+
+// Lee los cuadros del video de a uno (RGB, o RGBA con --alfa) y llama a fn(rgb, índice)
 function frames(fn) {
   return new Promise((resolve, reject) => {
-    const p = spawn(ffmpeg, ['-v', 'error', '-i', video, ...(flag('espejar') ? ['-vf', 'hflip'] : []), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
-    const size = N * 3; let buf = Buffer.alloc(size), fill = 0, idx = 0, chain = Promise.resolve();
+    const p = spawn(ffmpeg, ['-v', 'error', '-i', video, ...(flag('espejar') ? ['-vf', 'hflip'] : []), '-f', 'rawvideo', '-pix_fmt', ALFA ? 'rgba' : 'rgb24', '-']);
+    const size = N * (ALFA ? 4 : 3); let buf = Buffer.alloc(size), fill = 0, idx = 0, chain = Promise.resolve();
     p.stdout.on('data', (chunk) => {
       let o = 0;
       while (o < chunk.length) {
@@ -155,7 +159,7 @@ function borderColor(f) {
 
 let bg0 = null;
 const sum = new Float64Array(N * 3), cnt = new Float64Array(N);
-await frames((f, i) => {
+if (!ALFA) await frames((f, i) => {
   // la placa se arma con todo el video (no solo el tramo elegido), así sale igual elijas el tramo que elijas
   if (!bg0) bg0 = borderColor(f);
   for (let p = 0; p < N; p++) {
@@ -175,7 +179,7 @@ function boxBlur(src, w, h, ch, r) {
   return out;
 }
 const plate = new Float64Array(N * 3);
-{
+if (!ALFA) {
   let s = sum, c = cnt;
   const done = new Uint8Array(N);
   for (let p = 0; p < N; p++) if (cnt[p] > 0) { for (let k = 0; k < 3; k++) plate[p * 3 + k] = sum[p * 3 + k] / cnt[p]; done[p] = 1; }
@@ -196,8 +200,34 @@ const plate = new Float64Array(N * 3);
 // del fondo
 const holeTone = (r, g, b, pr, pg, pb) => MATE ? Math.hypot((r - g) - (pr - pg), (b - g) - (pb - pg)) : Math.max(r, g, b) - Math.min(r, g, b);
 
+// --alfa: el alfa del video tal cual, sin lo casi transparente, y sin las piezas sueltas que son efectos dibujados
+// (proyectiles y estelas: claras o casi transparentes). La pieza más grande es el personaje; las otras oscuras y
+// opacas se quedan (el bastón que se le cae al policía al salir volando)
+const ALFA_FX_LUM = 130, ALFA_FX_A = 100;
+function cutAlfa(f) {
+  const o = Buffer.from(f);
+  for (let p = 0; p < N; p++) if (o[p * 4 + 3] < 8) o[p * 4 + 3] = 0;
+  const lab = new Int32Array(N).fill(-1), comps = [];
+  for (let q = 0; q < N; q++) if (o[q * 4 + 3] && lab[q] < 0) {
+    const px = [q]; lab[q] = comps.length; let sa = 0, sl = 0;
+    for (let k = 0; k < px.length; k++) {
+      const r = px[k], x = r % VW;
+      sa += o[r * 4 + 3]; sl += (o[r * 4] + o[r * 4 + 1] + o[r * 4 + 2]) / 3;
+      if (x > 0 && o[(r - 1) * 4 + 3] && lab[r - 1] < 0) { lab[r - 1] = comps.length; px.push(r - 1); }
+      if (x < VW - 1 && o[(r + 1) * 4 + 3] && lab[r + 1] < 0) { lab[r + 1] = comps.length; px.push(r + 1); }
+      if (r >= VW && o[(r - VW) * 4 + 3] && lab[r - VW] < 0) { lab[r - VW] = comps.length; px.push(r - VW); }
+      if (r < N - VW && o[(r + VW) * 4 + 3] && lab[r + VW] < 0) { lab[r + VW] = comps.length; px.push(r + VW); }
+    }
+    comps.push({ px, a: sa / px.length, l: sl / px.length });
+  }
+  const main = comps.reduce((m, c) => (!m || c.px.length > m.px.length ? c : m), null);
+  for (const c of comps) if (c !== main && (c.px.length < 30 || c.l > ALFA_FX_LUM || c.a < ALFA_FX_A)) for (const p of c.px) o[p * 4 + 3] = 0;
+  return o;
+}
+
 // ---- 2) Recorte de cada cuadro ----
 function cut(f) {
+  if (ALFA) return cutAlfa(f);
   const a = new Uint8Array(N).fill(255);
   const dist = new Float32Array(N), shadow = new Uint8Array(N), gray = new Uint8Array(N), hole = new Uint8Array(N);
   const bright = new Float32Array(N);

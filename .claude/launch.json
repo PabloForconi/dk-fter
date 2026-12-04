@@ -1,6 +1,7 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "juego", "runtimeExecutable": "npm", "runtimeArgs": ["run", "serve"], "port": 5173 }
+    { "name": "juego", "runtimeExecutable": "npm", "runtimeArgs": ["run", "serve"], "port": 5173 },
+    { "name": "juego-5174", "runtimeExecutable": "npx", "runtimeArgs": ["vite", "--port", "5174", "--strictPort"], "port": 5174 }
   ]
 }

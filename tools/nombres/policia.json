@@ -3,7 +3,7 @@
  "videos": [
   {
    "clave": "policia_bloquea",
-   "video": "magnific_police-pose_6Ak7cqziJO.mov",
+   "video": "magnific_police-pose_6Ak7cqziJO_cutout.mov",
    "nombre": "Policía: espera (de ida y vuelta)",
    "accion": "policia_espera",
    "loop": true,
@@ -11,19 +11,12 @@
     "--escala",
     "0.7",
     "--espejar",
-    "--suela",
     "--ref",
     "0",
     "--lienzo",
     "3",
     "--pies",
-    "--suela-k",
-    "0.6",
-    "--suela-h",
-    "28",
-    "--sombra-tol",
-    "7",
-    "--vidrio"
+    "--alfa"
    ],
    "cuadros": [
     0,
@@ -43,11 +36,12 @@
    ],
    "desde": 0,
    "hasta": 7,
-   "fijo": true
+   "fijo": true,
+   "nota": "video ya sin fondo (_cutout, ProRes con alfa): --alfa usa su transparencia"
   },
   {
    "clave": "policia_camina",
-   "video": "magnific_police-pose-performs-a-full-walk_XmicZouBfo.mov",
+   "video": "magnific_police-pose-performs-a-full-walk_XmicZouBfo_cutout.mov",
    "nombre": "Policía: camina",
    "accion": "policia_camina",
    "loop": true,
@@ -55,46 +49,32 @@
     "--escala",
     "0.7",
     "--espejar",
-    "--suela",
     "--ref",
     "0",
     "--lienzo",
     "3",
     "--pies",
-    "--suela-k",
-    "0.6",
-    "--suela-h",
-    "28",
-    "--sombra-tol",
-    "7",
-    "--vidrio"
+    "--alfa"
    ],
    "desde": 29,
-   "hasta": 82
+   "hasta": 82,
+   "nota": "video ya sin fondo (_cutout, ProRes con alfa): --alfa usa su transparencia"
   },
   {
    "clave": "policia_ataque",
-   "video": "magnific_police-pose_xSIFqAAjfW.mov",
+   "video": "magnific_police-pose_xSIFqAAjfW_cutout.mov",
    "nombre": "Policía: bastonazo",
    "accion": "policia_ataque",
    "opciones": [
     "--escala",
     "0.7",
     "--espejar",
-    "--suela",
     "--ref",
     "0",
     "--lienzo",
     "3",
-    "--estela",
     "--pies",
-    "--suela-k",
-    "0.6",
-    "--suela-h",
-    "28",
-    "--sombra-tol",
-    "7",
-    "--vidrio"
+    "--alfa"
    ],
    "desde": 10,
    "hasta": 96,
@@ -146,31 +126,24 @@
     90,
     96
    ],
-   "fijo": true
+   "fijo": true,
+   "nota": "video ya sin fondo (_cutout, ProRes con alfa): --alfa usa su transparencia"
   },
   {
    "clave": "policia_bloquea",
-   "video": "magnific_police-pose_6Ak7cqziJO.mov",
+   "video": "magnific_police-pose_6Ak7cqziJO_cutout.mov",
    "nombre": "Policía: recibe golpe en la cabeza (se agarra la cara y vuelve a la guardia)",
    "accion": "policia_cabeza",
    "opciones": [
     "--escala",
     "0.7",
     "--espejar",
-    "--suela",
     "--ref",
     "0",
     "--lienzo",
     "3",
-    "--quitar-efecto",
     "--pies",
-    "--suela-k",
-    "0.6",
-    "--suela-h",
-    "28",
-    "--sombra-tol",
-    "7",
-    "--vidrio"
+    "--alfa"
    ],
    "desde": 8,
    "hasta": 80,
@@ -200,30 +173,24 @@
     77,
     78,
     80
-   ]
+   ],
+   "nota": "video ya sin fondo (_cutout, ProRes con alfa): --alfa usa su transparencia"
   },
   {
    "clave": "policia_golpe",
-   "video": "magnific_police-pose-facing-left_u5Tt6X1QLD.mov",
+   "video": "magnific_police-pose-facing-left_u5Tt6X1QLD_cutout.mov",
    "nombre": "Policía: recibe golpe en los genitales (se dobla)",
    "accion": "policia_golpe",
    "opciones": [
     "--escala",
     "0.7",
     "--espejar",
-    "--suela",
     "--ref",
     "0",
     "--lienzo",
     "3",
     "--pies",
-    "--suela-k",
-    "0.6",
-    "--suela-h",
-    "28",
-    "--sombra-tol",
-    "7",
-    "--vidrio"
+    "--alfa"
    ],
    "desde": 8,
    "hasta": 96,
@@ -249,31 +216,24 @@
     94,
     96
    ],
-   "fijo": true
+   "fijo": true,
+   "nota": "video ya sin fondo (_cutout, ProRes con alfa): --alfa usa su transparencia"
   },
   {
    "clave": "policia_bloquea",
-   "video": "magnific_police-pose_6Ak7cqziJO.mov",
+   "video": "magnific_police-pose_6Ak7cqziJO_cutout.mov",
    "nombre": "Policía: se cubre (los primeros cuadros del golpe en la cabeza: no hay video de cubrirse)",
    "accion": "policia_bloquea",
    "opciones": [
     "--escala",
     "0.7",
     "--espejar",
-    "--suela",
     "--ref",
     "0",
     "--lienzo",
     "3",
-    "--quitar-efecto",
     "--pies",
-    "--suela-k",
-    "0.6",
-    "--suela-h",
-    "28",
-    "--sombra-tol",
-    "7",
-    "--vidrio"
+    "--alfa"
    ],
    "desde": 6,
    "hasta": 16,
@@ -289,31 +249,24 @@
     14,
     15,
     16
-   ]
+   ],
+   "nota": "video ya sin fondo (_cutout, ProRes con alfa): --alfa usa su transparencia"
   },
   {
    "clave": "policia_vuela",
-   "video": "magnific_police-pose_vQnXugRa47.mov",
+   "video": "magnific_police-pose_vQnXugRa47_cutout.mov",
    "nombre": "Policía: sale volando",
    "accion": "policia_vuela",
    "opciones": [
     "--escala",
     "0.7",
     "--espejar",
-    "--suela",
     "--ref",
     "0",
     "--lienzo",
     "3",
-    "--quitar-efecto",
     "--pies",
-    "--suela-k",
-    "0.6",
-    "--suela-h",
-    "28",
-    "--sombra-tol",
-    "7",
-    "--vidrio"
+    "--alfa"
    ],
    "desde": 6,
    "hasta": 94,
@@ -356,7 +309,8 @@
     91,
     94
    ],
-   "fijo": true
+   "fijo": true,
+   "nota": "video ya sin fondo (_cutout, ProRes con alfa): --alfa usa su transparencia"
   }
  ]
 }

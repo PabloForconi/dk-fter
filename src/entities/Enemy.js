@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { W, FLOOR_Y, PLAYER_X, PLAYER, ENEMY, BOSS, CAMERA, ENEMY_SPRITES, SHADOWS } from '../config.js';
+import { W, FLOOR_Y, PLAYER_X, PLAYER, ENEMY, BOSS, CAMERA, ENEMY_SPRITES, SHADOWS, ANIM_FPS } from '../config.js';
 import { textStyle } from '../systems/Text.js';
 import { addShadow } from '../systems/Shadow.js';
 
@@ -232,7 +232,8 @@ export default class Enemy {
     if (!this.alive) return;
     this.t += dt;
     // locked: un golpe de Duki ya salió hacia él y todavía no llegó al frame de contacto
-    if (frozen || this.locked) return;
+    // (si se está cubriendo de ese golpe, braceFor, la animación sigue para llegar cubierto al contacto)
+    if (frozen || this.locked) { if (this.bracing && !frozen && this.sprite) this.sprite.anims.update(0, dt * 1000); return; }
     // recibió un golpe: recién al terminar la pausa del impacto pasa a la animación de recibir golpe (takeHit)
     if (this.hurtAnimPending) { this.hurtAnimPending = false; this.playAnim('hurt', this.spr?.hurtSpeed, true); }
     this.think(dt, stopDist, isFront);
@@ -536,6 +537,7 @@ export default class Enemy {
   // low: el golpe es la piña baja (con arte, al romperse se dobla: spr.anims.hurtLow; si no, el golpe de siempre)
   block(low = false) {
     this.locked = false;
+    this.bracing = false;
     this.calm = true;
     this.blocks++;
     this.resetPose();
@@ -569,6 +571,18 @@ export default class Enemy {
     this.warn.setVisible(false);
   }
 
+  // Guardia con arte: le viene un golpe común que va a bloquear. Empieza a cubrirse cuando sale el golpe, desde el
+  // cuadro justo para que la pose cubierta caiga en el contacto (antes se cubría recién después del golpe y la
+  // reacción se veía tarde)
+  braceFor(windup) {
+    if (!this.sprite || !this.spr.anims.block || this.animName === 'block') return;
+    const sp = this.spr.blockSpeed ?? 1;
+    this.playAnim('block', sp, true);
+    const fr = this.sprite.anims.currentAnim.frames, need = Math.round(windup * ANIM_FPS * sp);
+    this.sprite.anims.setCurrentFrame(fr[Phaser.Math.Clamp(fr.length - 1 - need, 0, fr.length - 1)]);
+    this.bracing = true;
+  }
+
   hitFlash() {
     if (this.sprite) {
       this.sprite.setTintFill(0xffffff);
@@ -583,6 +597,7 @@ export default class Enemy {
   // Devuelve true si lo mató. knockback viene limitado para que no salga del alcance.
   takeHit(strike, knockback = strike.knockback) {
     this.locked = false;
+    this.bracing = false;
     this.calm = true;   // le pegaron: vuelve caminando
     this.hp -= strike.damage;
     this.drawPips();
