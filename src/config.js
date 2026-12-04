@@ -102,7 +102,8 @@ export const CRITTERS = {
   // mira y sigue. animSpeed: a esta velocidad las patas van a la velocidad del video
   rat: {
     enabled: true, paths: [{ y: 1323, depth: 3.05 }, { y: 1614, depth: 4.2 }], sf: 0.8, scale: 0.5, origin: [0.75, 0.8], tint: 0x5a5a5a,
-    first: [3, 7], every: [8, 18], speed: [340, 440], animSpeed: 380, stopChance: 0.5, stopAt: [0.2, 0.8],
+    // every: cada cuánto cruza (s; antes 8-18, el usuario la quiere más espaciada)
+    first: [5, 10], every: [16, 32], speed: [340, 440], animSpeed: 380, stopChance: 0.5, stopAt: [0.2, 0.8],
     standSpeed: 1, margin: 120,
   },
   // el murciélago revolotea alrededor de un farol (lamps: x de los faroles de la capa de los árboles que usa, lampY su luz),
@@ -121,8 +122,12 @@ export const CRITTERS = {
     // al azar entre far y 1 veces scale (más chico = más lejos: también se mueve menos y más lento, en proporción)
     enabled: true, lamps: [[321, 722], [2671, 3474]], hopChance: 0.4, hopArc: 70, far: 0.6,
     lampY: 1189, wallTop: 1321, sf: 0.6, depth: 2.6, scale: 0.32, tint: 0x5a5a5a,
-    first: [2, 5], stay: [3, 7], hidden: [1.5, 4], rest: [6, 14], restChance: 0.3,
-    above: 20, orbit: [55, 25], orbitSpeed: 2.6, speed: 480, pull: 22, damp: 6, bob: 90, bobRate: 16, tilt: 0.05, flap: 4.5,
+    // apariciones más espaciadas (pedido del usuario; antes hidden 1,5-4, rest 6-14 y restChance 0,3)
+    first: [3, 6], stay: [3, 7], hidden: [4, 9], rest: [12, 24], restChance: 0.45,
+    // bob: al bajar las alas sube y con las alas abiertas baja (px/s, según el cuadro del aleteo: lo de más abajo del
+    // dibujo en cada cuadro); flap: velocidad del aleteo (antes 4,5); diveSpeed: al bajar a esconderse va más lento
+    // (antes a 'speed': a veces se iba de golpe)
+    above: 20, orbit: [55, 25], orbitSpeed: 2.6, speed: 480, diveSpeed: 150, pull: 22, damp: 6, bob: 110, tilt: 0.05, flap: 5.5,
     dart: [0.12, 0.35], dartSize: [55, 35], hideBelow: 35,
   },
 };
@@ -712,6 +717,11 @@ export const ENEMY_SPRITES = {
       },
     },
     hurtSpeed: 1.3,     // recibir golpe, un poco acelerado (a 2 se sentía muy rápido); mientras se ve no camina
+    // Salida de recibir golpe (node tools/calibrar.mjs, hurtExit): al terminar, la caminata arranca en el cuadro
+    // walk[0] corrida walk[1] px (y la espera, idle px), donde su silueta coincide con el último cuadro del golpe; se
+    // corre una vez la posición, como en blend. Antes la caminata arrancaba en el 0 y el dibujo saltaba (pedido del
+    // usuario). Coinciden 0,79 / 0,70 (un paso de la caminata: 0,78-0,93; antes 0,46)
+    hurtExit: { hurt: { walk: [28, -20], idle: 4 } },
     // Al morir: en el video sale volando y nunca cae (desde el cuadro 10 queda acostado 140-185 px sobre el piso).
     // En el juego la caída termina en landFrame, con el cuerpo bajado 'ground' px para que quede tirado en el
     // piso; ahí la animación se queda quieta y se desvanece
@@ -754,6 +764,9 @@ export const ENEMY_SPRITES = {
       },
     },
     hurtSpeed: 1.3,
+    // salida de recibir golpe (ver zombie1): en su video retrocede ~80 px y no vuelve, así que queda ~70 px más atrás
+    // (donde ya se lo ve); coinciden 0,84 / 0,63 (antes 0,14: el dibujo saltaba 80 px para adelante)
+    hurtExit: { hurt: { walk: [29, -84], idle: -64 } },
     // landAngle: al caer se va acostando hasta quedar con esta inclinación (grados; en el cuadro landFrame del video
     // queda torcido, con la cabeza alta y los pies abajo: pedido del usuario), girando alrededor de landCenter (px del
     // cuadro: el centro del dibujo) y bajando landDrop px del cuadro (rotado, lo más bajo del dibujo sube 50 px)
@@ -800,6 +813,8 @@ export const ENEMY_SPRITES = {
       },
     },
     hurtSpeed: 1.3,
+    // salida de recibir golpe (ver zombie1): los dos golpes terminan en la espera (0,95); la caminata, 0,6 (trota en el aire)
+    hurtExit: { hurt: { walk: [34, -22], idle: 0 }, hurtLow: { walk: [34, -24], idle: 0 } },
     blockSpeed: 1.6,    // se cubre rápido (10 cuadros: ~0,26 s)
     // el 18 tiene una pierna colgando: cae en el 33 (ya acostado) y se lo va rotando hasta apoyar la espalda, piernas arriba
     fly: { landFrame: 33, ground: 170, landAngle: -16, landCenter: [409, 976], landDrop: 13 },
@@ -914,8 +929,8 @@ export const CAMERA = {
   comboZoomMax: 0.08,
   gameOverZoom: 0.1,
   // Festejo (oleada ganada, jefe derrotado): la cámara se acerca a Duki y lo centra mientras festeja
-  festejoZoom: 0.5,
-  festejoFocusY: 690,
+  festejoZoom: 0.38,     // (0,5 dejaba poco cielo y poco piso: el usuario lo quiere un poco más abierto y más arriba)
+  festejoFocusY: 675,
   festejoLerp: 0.93,     // qué tan rápido entra y sale (más bajo = más rápido)
   // Cámara lenta (remate o poder): zoom extra al azar entre slowZoomMin y slowZoomMax (cada vez distinto:
   // al menos slowZoomMinDiff del anterior), un poco más cerca con más enemigos, e inclinación.

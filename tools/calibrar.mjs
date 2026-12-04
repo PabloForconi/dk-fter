@@ -5,9 +5,11 @@
 // - corrimientos: cuánto hay que correr cada animación para que su silueta coincida con la espera;
 // - empalmes: al pasar de caminar/correr a zarpazo o espera, dónde tiene que aparecer la nueva para coincidir con
 //   el cuadro en curso (el zarpazo desde la caminata, por las botas);
+// - salida de recibir golpe: en qué cuadro de la caminata arrancar y cuánto correrla para que coincida con el último
+//   cuadro del golpe (y cuánto correr la espera), así al volver a caminar no salta (hurtExit);
 // - cuadros de la caminata con botas como las del arranque del zarpazo, cuadro del zarpazo que llega más lejos,
 //   y cuándo queda acostado al salir volando (y a qué altura del piso).
-// Uso: node tools/calibrar.mjs --acciones material/_trabajo/zombie2/acciones --nombre zombie2 [--escala 1]
+// Uso: node tools/calibrar.mjs --acciones material/_trabajo/zombie2/acciones --nombre zombie2 [--golpes golpe,cabeza]
 // Las carpetas de cada acción se llaman <nombre>_espera, _camina, _corre, _ataque, _golpe, _vuela (las que falten
 // se saltean). Todo en px del cuadro (antes de type.scale).
 import fs from 'node:fs';
@@ -152,6 +154,20 @@ if (A.vuela) {
   let lf = from;
   for (let i = from; i < h.length; i++) if (h[i] < h[lf]) lf = i;
   res.fly = { landFrame: lf, ground: h[lf] };
+}
+// salida de recibir golpe (--golpes: las carpetas de los golpes, golpe por defecto): el cuadro de la caminata que
+// mejor coincide con el último del golpe y cuánto correrlo (px hacia adelante, con el golpe en 0); la espera, cuánto
+// (y qué tan bien coinciden, 0-1: un paso normal de la caminata da 0,78-0,93)
+for (const g of opt('golpes', 'golpe').split(',')) {
+  const fr = A[g] ?? await load(`${name}_${g}`);
+  if (!fr) continue;
+  const last = fr[fr.length - 1].m, e = (res.hurtExit ??= {})[g] = {};
+  if (A.camina) {
+    let b = { v: -1 };
+    A.camina.forEach((f, i) => { const r = best(last, f.m, { range: 200 }); if (r.v > b.v) b = { ...r, i }; });
+    e.walk = [b.i, b.dx, +b.v.toFixed(2)];
+  }
+  if (idle0) { const r = best(last, idle0, { range: 200 }); e.idle = [r.dx, +r.v.toFixed(2)]; }
 }
 if (A.espera) res.torso = Math.round(-A.espera[0].cy);   // altura del centro del cuerpo (giro del poder)
 console.log(JSON.stringify(res, (k, v) => (Array.isArray(v) ? JSON.stringify(v) : v), 1).replace(/"\[/g, '[').replace(/\]"/g, ']'));

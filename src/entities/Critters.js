@@ -80,8 +80,13 @@ function bat(scene, C, wx, wy, view, aw) {
   const lamps = groups.flat();
   const lampY = wy(C.lampY), hideY = wy(C.wallTop) + C.hideBelow;
   const sp = scene.add.sprite(0, 0, 'extras').setScale(C.scale).setScrollFactor(C.sf).setDepth(C.depth).setVisible(false);
-  let st = 'rest', timer = rand(C.first), lamp = null, vx = 0, vy = 0, tx = 0, ty = 0, phase = 0, flutter = 0, jx = 0, jy = 0, jt = 0;
+  let st = 'rest', timer = rand(C.first), lamp = null, vx = 0, vy = 0, tx = 0, ty = 0, phase = 0, jx = 0, jy = 0, jt = 0;
   let f = 1, hopFrom = 0;   // f: tamaño de esta vuelta (1 = el más grande; más chico = más lejos)
+  // el aleteo mueve el cuerpo: con las alas bajando/abajo sube, con las alas abiertas baja. De cada cuadro, lo de más
+  // abajo del dibujo (las puntas de las alas cuando están abajo), centrado y de -1 a 1
+  const wings = scene.anims.get('murcielago_vuela').frames.map((fr) => { const d = fr.frame.data.spriteSourceSize; return d.y + d.h; });
+  const mean = wings.reduce((a, b) => a + b, 0) / wings.length, amp = Math.max(...wings.map((v) => Math.abs(v - mean))) || 1;
+  const lift = wings.map((v) => (v - mean) / amp);
   const visible = (x) => { const v = view(C.sf), m = (v.r - v.l) * 0.03; return x > v.l + m && x < v.r - m; };
   const pickLamp = () => {
     const ok = lamps.filter((x) => visible(x) && x !== lamp);
@@ -98,7 +103,7 @@ function bat(scene, C, wx, wy, view, aw) {
     if (l === null) { st = 'rest'; timer = 1; return; }
     lamp = l; st = 'rise'; timer = rand(C.stay); phase = R.FloatBetween(0, Math.PI * 2);
     f = R.FloatBetween(C.far ?? 1, 1);
-    sp.setScale(C.scale * f);
+    sp.setScale(C.scale * f).setFlipX(Math.random() < 0.5);   // espejado al azar, para variedad (pedido del usuario)
     sp.setPosition(lamp + R.FloatBetween(-C.orbit[0], C.orbit[0]) * f, hideY + 20).setVisible(true);
     vx = 0; vy = -C.speed * f;
     if (!sp.anims.isPlaying) sp.play({ key: 'murcielago_vuela', startFrame: R.Between(0, 47) });
@@ -116,7 +121,6 @@ function bat(scene, C, wx, wy, view, aw) {
       }
       // a dónde va: alrededor del farol (un ocho irregular), al otro farol de su lado, o abajo, detrás de la pared
       phase += dt * C.orbitSpeed;
-      flutter += dt * C.bobRate;
       // quiebres al azar: cada 'dart' s el punto al que va salta para otro lado (vuelo errático, como los de verdad)
       if ((jt -= dt) <= 0) { jt = rand(C.dart); jx = R.FloatBetween(-1, 1) * C.dartSize[0] * f; jy = R.FloatBetween(-1, 1) * C.dartSize[1] * f; }
       const oy = lampY - C.above * f;
@@ -139,13 +143,13 @@ function bat(scene, C, wx, wy, view, aw) {
         ty = hideY + 40;
         if (sp.y > hideY) { st = 'hidden'; timer = rand(C.hidden); sp.setVisible(false); return; }
       }
-      // vuela hacia ahí con inercia y un aleteo que lo sube y lo baja
+      // vuela hacia ahí con inercia, y el aleteo lo sube (alas abajo) y lo baja (alas abiertas)
       vx += ((tx - sp.x) * C.pull - vx * C.damp) * dt;
       vy += ((ty - sp.y) * C.pull - vy * C.damp) * dt;
-      const vmax = C.speed * f;
+      const vmax = (st === 'dive' ? C.diveSpeed ?? C.speed : C.speed) * f;
       const v = Math.hypot(vx, vy); if (v > vmax) { vx *= vmax / v; vy *= vmax / v; }
       sp.x += vx * dt;
-      sp.y += vy * dt + Math.sin(flutter) * C.bob * f * dt;
+      sp.y += vy * dt - (lift[sp.anims.currentFrame?.index - 1] ?? 0) * C.bob * f * dt;
       sp.setAngle(R.Clamp(vx / f * C.tilt, -18, 18));
     },
     reset() { st = 'rest'; timer = rand(C.first); sp.setVisible(false); },

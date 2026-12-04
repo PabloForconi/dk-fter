@@ -436,15 +436,21 @@ export default class Enemy {
     const key = this.spr.anims[name], a = this.sprite.anims;
     if (!restart && a.currentAnim?.key === key && a.isPlaying) { a.timeScale = timeScale; return; }
     const prev = this.animName, prevFrame = (a.currentFrame?.index ?? 1) - 1;
+    // al terminar de recibir un golpe, la caminata arranca en el cuadro que coincide con el último del golpe y la
+    // espera o la caminata aparecen donde coincide su silueta (spr.hurtExit; antes la caminata arrancaba en el
+    // cuadro 0 y el dibujo saltaba: en el urbano, 80 px)
+    const exit = (prev === 'hurt' || prev === 'hurtLow') && a.currentFrame?.isLast ? this.spr.hurtExit?.[prev]?.[name] : null;
     // (recibir golpe puede arrancar más adelante: spr.hurtFrom, ver ENEMY_SPRITES)
-    this.sprite.play({ key, timeScale, startFrame: name === 'hurt' ? this.spr.hurtFrom ?? 0 : 0 });
+    const startFrame = name === 'hurt' ? this.spr.hurtFrom ?? 0 : exit != null && name === 'walk' ? exit[0] : 0;
+    this.sprite.play({ key, timeScale, startFrame });
     this.animName = name;
     // cada animación en su lugar respecto de la espera; si viene de caminar o correr, aparece donde coincide su
     // silueta con la anterior (ver blend en config.js): en vez de deslizar el dibujo (patinaba mientras toma
     // impulso), se corre una vez la posición del enemigo, que en pantalla no se mueve
     const off = this.spr.offsets ?? {}, to = off[name] ?? 0, from = this.spr.blend?.[name]?.[prev];
-    if (from && prevFrame < from.length) {
-      const shift = (off[prev] ?? 0) + from[prevFrame] - to;   // px del cuadro, hacia donde mira
+    const dx = exit == null ? (from && prevFrame < from.length ? from[prevFrame] : null) : name === 'walk' ? exit[1] : exit;
+    if (dx != null) {
+      const shift = (off[prev] ?? 0) + dx - to;   // px del cuadro, hacia donde mira
       this.root.x += shift * this.type.scale * this.facing;
       if (this.shadowX != null) this.shadowX -= shift * this.type.scale * this.facing;   // la sombra se queda donde estaba
     }
