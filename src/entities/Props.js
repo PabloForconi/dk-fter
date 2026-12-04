@@ -279,7 +279,10 @@ export class Bottle extends Prop {
       const v = Phaser.Math.Linear(BOTTLE.backSpeed[0], BOTTLE.backSpeed[1], p);
       this.root.rotation += this.backRate * v * dt * this.side;
       this.root.x += this.side * v * dt;
-      if (this.from.alive && this.dist() >= this.from.dist() - 30) this.scene.bottleHitsThrower(this);
+      // le pega al primero que encuentra en el camino (en el piso: el saltarín en el aire pasa por arriba), o al tirador
+      const hit = this.scene.enemies.find((e) => e.alive && e.side === this.side && !e.airborne && e.state !== 'dead'
+        && this.dist() >= e.dist() - 30 && this.dist() - e.dist() < 120);
+      if (hit) this.scene.bottleHitsEnemy(this, hit);
       else if (this.dist() > W / 2 + 300) this.remove();
     }
   }

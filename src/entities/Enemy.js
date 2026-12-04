@@ -672,7 +672,7 @@ export default class Enemy {
       tw.add({ targets: this.root, alpha: 0, delay: dur * 0.6, duration: dur * 0.4, onComplete: () => this.destroy() });
       return;
     }
-    const fly = 520 + strike.knockback * 2;
+    const DF = ENEMY.deathFly, fly = strike.bottle ? DF.bottle : DF.base + strike.knockback * DF.perKnock;
     if (this.airborne) {
       // Interceptado en el aire: sale despedido para atrás, sube un poco y cae al piso
       const y0 = this.body.y;

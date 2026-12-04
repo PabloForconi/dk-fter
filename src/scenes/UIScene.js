@@ -31,6 +31,8 @@ export default class UIScene extends Phaser.Scene {
     // corazones: uno por vida, cada uno con su base vacía y su relleno (para animarlos de a uno)
     this.hearts = this.add.container(0, 0);
     this.heartIcons = [];
+    // la oleada, debajo de los corazones (pedido del usuario)
+    this.waveLabel = txt(SIDE, 106, 'WAVE 1', 30, '#aab0c8', { font: 'chico' }).setOrigin(0, 0);
     this.scoreText = txt(W - SIDE, 30, '0', 52, '#ffffff', { font: 'chico' }).setOrigin(1, 0);
     this.bestText = txt(W - SIDE, 92, 'RÉCORD 0', 26, '#aab0c8', { font: 'chico' }).setOrigin(1, 0);
     // el récord, debajo del puntaje con aire entre los dos (medido en las letras: las cajas de texto tienen aire)
@@ -113,7 +115,7 @@ export default class UIScene extends Phaser.Scene {
 
     // La interfaz de la partida va junta en un contenedor: en cámara lenta (remate o poder) se esconde con un fundido
     // y solo queda el cartel de la jugada (FINISH!...); vuelve al terminar (ver update)
-    this.hud = this.add.container(0, 0, [this.hearts, this.scoreText, this.bestText, this.powerBg, this.powerFill, this.powerGlow,
+    this.hud = this.add.container(0, 0, [this.hearts, this.waveLabel, this.scoreText, this.bestText, this.powerBg, this.powerFill, this.powerGlow,
       this.powerLabel, this.powerLabelDark, this.powerHint, this.comboText, this.multText, this.hints, this.bossLabel, this.bossBg, this.bossFill,
       this.versionText, this.muteText]).setDepth(2);
 
@@ -137,6 +139,8 @@ export default class UIScene extends Phaser.Scene {
     this.scoreTarget = h.score;
     if (this.scoreShown == null || h.score < this.scoreShown) { this.scoreShown = h.score; this.scoreText.setText(h.score.toLocaleString('es-AR')); }
     this.bestText.setText('RÉCORD ' + h.best.toLocaleString('es-AR'));
+    // (la oleada nueva aparece recién con su cartel: onWave; acá solo al empezar otra partida)
+    if (!this.waveShown || (h.wave ?? 1) < this.waveShown) { this.waveShown = h.wave ?? 1; this.waveLabel.setText('WAVE ' + this.waveShown); }
     const showCombo = h.combo >= 2;
     this.comboText.setText(showCombo ? 'COMBO x' + h.combo : '');
     this.multText.setText(h.mult > 1 ? 'x' + h.mult : '');   // con SCORE.multiplier apagado, mult es siempre 1: no se ve
@@ -228,7 +232,7 @@ export default class UIScene extends Phaser.Scene {
     if (b.intro) this.showBig('¡JEFE!', '#ff3c5a');
   }
 
-  onWave(n) { this.waveText.setText('WAVE ' + n); this.slam(this.waveText, false, () => this.gameScene.festejoRelease()); }   // Duki deja el festejo mientras el cartel lo tapa
+  onWave(n) { this.waveText.setText('WAVE ' + n); this.waveShown = n; this.waveLabel.setText('WAVE ' + n); this.slam(this.waveText, false, () => this.gameScene.festejoRelease()); }   // Duki deja el festejo mientras el cartel lo tapa
 
   // Carteles de la jugada (FINISH!, ¡PODER!...): arriba al centro, en blanco, con la misma animación que los puntos
   // (POPUP), detrás de los personajes y en px de pantalla (GameScene.textBack), así el zoom de la cámara lenta no los corta

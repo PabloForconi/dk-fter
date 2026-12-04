@@ -21,10 +21,11 @@ export function setPlayerX(x) { PLAYER_X = x; }
 // lado que lo trae de vuelta ('bias': a 'limit', 0.5 + bias/2 de probabilidad del lado del centro)
 export const TRAVEL = {
   enabled: true,
-  punch: 30, oneTwo: 60, kick: 50, heavy: 90, whiff: 15,   // px que avanza cada golpe (pesado y remate: heavy)
-  soft: 100,
-  limit: 500,
-  bias: 0.8,
+  // (v0.24: 30/60/50/90/15 con soft 100: casi no se movía del centro)
+  punch: 45, oneTwo: 80, kick: 75, heavy: 130, whiff: 20,   // px que avanza cada golpe (pesado y remate: heavy)
+  soft: 220,
+  limit: 600,
+  bias: 0.7,
   camLerp: 0.05,         // cuánto se acerca la cámara a Duki por cuadro (a 60 fps): menos, más retraso
   moveTime: 0.12,        // s mínimos del deslizamiento cuando no hay paso (se ve el avance)
 };
@@ -74,7 +75,8 @@ export const BACKGROUND = {
 // (dentro del fondo: en el modo diablo también se tiñe). Cada every s (al azar) aparece con un fundido de fade s, pasa
 // de un lado al otro a speed px/s, se queda time s y se va con otro fundido igual. bottom: dónde cae el borde de abajo del dibujo en el mundo
 export const DUST = {
-  enabled: true, file: 'assets/fondos/polvo.webp', scale: 1.1, bottom: 1110, depth: 4.3, alpha: 0.4,
+  enabled: true, file: 'assets/fondos/polvo.webp', scale: 1.1, bottom: 1110, alpha: 0.4,
+  depth: 11.5,   // delante de los personajes (pedido del usuario; antes 4,3, detrás) y detrás de los efectos de los golpes
   // como una neblina que aparece cada tanto en la pelea: lenta, con aparición y desaparición muy lentas, y se queda
   // un buen rato (pedido del usuario: primero eran ráfagas de unos segundos)
   first: [10, 20], every: [25, 50], time: [15, 30], speed: [60, 110], fade: 4,
@@ -155,8 +157,10 @@ export const COMBO = {
   kickBeyond: 100,
   // movimientos largos (commit en STRIKES: patada voladora, giratoria, patada alta, lateral larga, uppercut, volado)
   // no se cortan con el toque siguiente: el toque queda guardado (solo uno, el último) y sale cuando el movimiento
-  // completó esta parte de su recuperación (después del contacto)
-  commitTail: 0.75,       // la patada común puede empujar hasta esto más allá del alcance (después vuelve caminando)
+  // completó esta parte de su recuperación (después del contacto). commitBuffer: false (pedido del usuario): no se
+  // guarda, el toque durante el movimiento largo no hace nada
+  commitBuffer: false,
+  commitTail: 0.75,      // la patada común puede empujar hasta esto más allá del alcance (después vuelve caminando)
   sweepExtra: 220,       // la patada giratoria también vuela a los que estén hasta esta distancia detrás del primero
   // Remates en cámara lenta solo a veces (si no, cortan mucho el ritmo). El resto sale a velocidad normal.
   slowChance: 0.3,       // probabilidad de cámara lenta en un remate...
@@ -197,7 +201,7 @@ export const STRIKES = {
   pina_baja:      { key: 'pina_baja',      type: 'punch', contactTime: 0.1,  recoverSpeed: 1.5, damage: 1, knockback: 70, step: 210 },   // se tira adelante: paso largo (al de la guardia lo empujan sus bloqueos)
   frontal_arriba: { key: 'frontal_arriba', type: 'kick',  contactTime: 0.16, recoverSpeed: 1.1, damage: 2, knockback: 100 },   // más lenta: que se vea la patada (el saltarín queda enganchado en el aire mientras)
   volado:         { key: 'volado',         type: 'punch', finisher: true, commit: true, speed: 1.3, damage: 99, knockback: 300 },
-  backfist:       { key: 'backfist',       type: 'punch', finisher: true, speed: 1.3, damage: 99, knockback: 300, step: 120 },   // gira y se mete: paso más largo (pega corto)
+  backfist:       { key: 'backfist',       type: 'punch', finisher: true, speed: 1.3, damage: 99, knockback: 300, step: 120, maxSpeed: 1.5 },   // gira y se mete: paso más largo (pega corto). Saca el codazo: a 2,4x se sentía muy rápido
   patada_alta:    { key: 'patada_alta',    type: 'kick',  finisher: true, commit: true, speed: 1.3, damage: 99, knockback: 340 },
   lateral_larga:  { key: 'lateral_larga',  type: 'kick',  finisher: true, commit: true, speed: 1.3, damage: 99, knockback: 340 },
   // minWindup: nunca llega al contacto en menos de esto (s), ni de remate rápido, ni contra el saltarín, ni en el
@@ -265,6 +269,7 @@ export const POWER = {
   perHit: 0.018,         // carga por golpe que conecta (~55 golpes = llena)
   perKill: 0.012,        // extra por enemigo derrotado
   holdTime: 0.3,         // hay que mantener apretados los dos lados a la vez este tiempo (así no sale solo por tocar rápido)
+  bossDamage: 0.4,       // al jefe no lo mata de una: le saca esta parte de su vida máxima (si le queda menos, sí lo mata)
   speed: 1.3,            // velocidad de la animación (la carga y la caída después del impacto)
   kickSpeed: 0.8,        // la patada, desde que despega hasta el impacto: más lenta (el video va a 24 cuadros por segundo:
   //                        más lenta que ~0,6 se vería a saltos)
@@ -327,7 +332,9 @@ export const RAGE = {
 export const ENEMY = {
   spawnOffset: 260,      // px fuera de pantalla donde aparecen
   contactDist: 190,      // distancia al centro desde la que pegan
-  spacing: 100,          // separación entre enemigos que hacen fila del mismo lado
+  spacing: 170,          // separación entre enemigos que hacen fila del mismo lado (a 100 se veían encimados)
+  // al morir salen despedidos base + knockback * perKnock px (antes 520 + 2x: volaban muy lejos); con la botella, 'bottle'
+  deathFly: { base: 260, perKnock: 1.1, bottle: 140 },
   recoilDist: 90,        // cuánto retroceden después de pegar
   recoverTime: 0.22,     // pausa después de pegar antes de volver a avanzar
   hurtTime: 0.16,        // aturdimiento al recibir un golpe
@@ -775,6 +782,9 @@ export const SPAWN = {
   introAt: [0.25, 0.6],  // cuánto de la oleada tiene que haber entrado para presentar al 1º y al 2º tipo nuevo de esa oleada
   introOrder: ['guard', 'feint', 'thrower', 'jumper', 'grabber'],   // orden de las presentaciones (todos los que tienen intro)
   bossGap: 0.6,          // s entre los extras del jefe (por BOSS.spawnSlow y su vida), con el tope de la oleada
+  // nadie entra por un lado si ahí hay un enemigo o un fan a menos de esto del borde por donde entraría (venían
+  // pegados, o un fan encima de un zombie): prueba el otro lado y, si los dos están ocupados, espera
+  sideGap: 420,
 };
 
 export const SCORE = {

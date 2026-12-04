@@ -257,8 +257,9 @@ export default class GameScene extends Phaser.Scene {
     if (this.finisherActive) return;
     // Festejando no se corta, ni el rodillazo de zafar del agarre
     if (t < this.festejoUntil || t < this.escapeUntil) return;
-    // Movimiento largo en curso (commit): no se corta; el toque queda guardado y sale cuando termina (update)
-    if (t < this.commitUntil && !this.grab) { this.bufferedSide = side; return; }
+    // Movimiento largo en curso (commit): no se corta. Con COMBO.commitBuffer el toque queda guardado y sale cuando
+    // termina (update); sin él (pedido del usuario: el golpe automático sobraba) no hace nada
+    if (t < this.commitUntil && !this.grab) { if (COMBO.commitBuffer) this.bufferedSide = side; return; }
     // Trastabillando (por errar seguido) no se puede pegar
     if (t < this.stumbleUntil) return;
     // Agarrado: para zafar hay que alternar los lados (izq, der, izq...): un toque del mismo lado que el anterior no suma
@@ -359,7 +360,7 @@ export default class GameScene extends Phaser.Scene {
     };
     // remate o pesado a velocidad normal: llega rápido al contacto, pero sin acelerar más de HEAVY.maxSpeed el video
     const fast = (s, extra) => ({
-      ...s, contactTime: Math.max(HEAVY.contactTime[type], (s.contactFrame ?? 0) / (ANIM_FPS * HEAVY.maxSpeed)),
+      ...s, contactTime: Math.max(HEAVY.contactTime[type], (s.contactFrame ?? 0) / (ANIM_FPS * (s.maxSpeed ?? HEAVY.maxSpeed))),
       recoverSpeed: s.heavyRecover ?? HEAVY.recoverSpeed, ...extra,
     });
     // Contra la guardia el golpe común no hace daño (los pesados y remates sí)
@@ -540,7 +541,8 @@ export default class GameScene extends Phaser.Scene {
     const reach = (W / 2) / CAMERA.powerZoomOut + 80;   // todo lo que se ve con la cámara alejada
     const victims = this.enemies.filter((e) => e.alive && e.dist() <= reach);
     const blast = { ...STRIKES[ACCIONES.power], power: true };
-    victims.forEach((v, i) => this.hitEnemy(v, blast, i));
+    // al jefe no lo mata de una: le saca POWER.bossDamage de su vida máxima (si le queda menos, sí)
+    victims.forEach((v, i) => this.hitEnemy(v, v.type.boss ? { ...blast, damage: Math.ceil(v.maxHp * POWER.bossDamage) } : blast, i));
     // (el anillo grande de la hoja de efectos que salía delante de Duki se sacó a pedido del usuario)
     for (const e of this.enemies) e.locked = false;
     for (const p of this.props) if (p.kind === 'bottle') p.shatter();
@@ -896,6 +898,8 @@ export default class GameScene extends Phaser.Scene {
 
   spawnFan(side, running) {
     if (this.props.some((p) => p.kind === 'bystander' && !p.selfie)) return;
+    // no entra encima de un zombie que viene entrando por ese lado (el del spam: ese lado o nada)
+    if (this.edgeBusy(side)) return;
     // Con el jefe vivo no vienen: tocar hacia él mientras se burla lejos es errar, y el fan quedaba en el medio
     if (this.boss()) return;
     if (this.addFan(side, running)) this.fanReadyAt = this.now() + BYSTANDER.cooldown;
@@ -974,7 +978,9 @@ export default class GameScene extends Phaser.Scene {
       sound.wave();
       this.game.events.emit('wave', wave);
     };
-    this.spawnTimer = Math.max(this.spawnTimer, fest ? fest + WAVE.afterFest : WAVE.rest);
+    // la espera es celebrateUntil (el spawner no corre antes); antes también se esperaba esto mismo con spawnTimer, que
+    // recién empezaba a bajar después: la oleada nueva tardaba el doble en arrancar y parecía que había que tocar
+    this.spawnTimer = 0;
     this.burstLeft = 0; this.nextBurst = null; this.burstReady = true;   // la primera tanda, sin otro respiro
     if (!fest) this.celebrateUntil = this.now() + WAVE.rest;
     // el cartel WAVE N entra apenas la cámara empieza a alejarse del festejo (y mientras tapa a Duki, él vuelve a
@@ -1040,12 +1046,14 @@ export default class GameScene extends Phaser.Scene {
     this.enemyStrikes(null, 'cara', b.side);
   }
 
-  bottleHitsThrower(b) {
-    const e = b.from, at = { x: b.x, y: b.root.y };   // el efecto, donde revienta la botella
+  // La botella devuelta le pega al primero que encuentra en el camino (el más cercano de ese lado) o al tirador: así
+  // el tirador aguanta varios tiros mientras tenga a alguien delante
+  bottleHitsEnemy(b, e = b.from) {
+    const at = { x: b.x, y: b.root.y };   // el efecto, donde revienta la botella
     sound.shatter();
     b.shatter();
     if (e.alive) {
-      this.hitEnemy(e, { ...STRIKES.cross, damage: BOTTLE.damage, knockback: 0, at }, 0);
+      this.hitEnemy(e, { ...STRIKES.cross, damage: BOTTLE.damage, knockback: 0, at, bottle: true }, 0);
       this.emitHud();
     }
   }
@@ -1495,7 +1503,8 @@ export default class GameScene extends Phaser.Scene {
   }
 
   // pair: si es agarrador, si entra en pinza (sin decir: a veces, GRAB.pairChance)
-  spawn(side, key = this.pickType(), pair) {
+  spawn(side, key = this.pickType(), pair, force = false) {
+    if (!force && this.edgeBusy(side)) return false;
     const count = this.enemies.filter((e) => e.alive && e.side === side).length;
     if (count >= (this.boss() ? BOSS.maxPerSide : DIFFICULTY.maxAlivePerSide)) return false;
     const e = new Enemy(this, side, key, ENEMY_TYPES[key], this.mods());
@@ -1505,10 +1514,18 @@ export default class GameScene extends Phaser.Scene {
     return e;
   }
 
+  // ¿Hay alguien (enemigo vivo o fan que no es el de la selfie esperando) cerca del borde por donde se entra de ese
+  // lado? Si entra otro ahí vienen pegados (SPAWN.sideGap)
+  edgeBusy(side) {
+    const edge = W / 2 + ENEMY.spawnOffset - SPAWN.sideGap;
+    if (this.enemies.some((e) => e.alive && e.side === side && e.dist() > edge)) return true;
+    return this.props.some((p) => p.kind === 'bystander' && p.alive && p.side === side && Math.abs(p.x - PLAYER_X) > edge);
+  }
+
   // Agarrador en pinza: entra otro agarrador del lado contrario, ubicado para que lleguen casi a la vez.
   // El segundo llega un poco después: mientras peleás con uno, el otro te agarra.
   pincer(g) {
-    const c = this.spawn(-g.side, GRAB.pincerType, false);
+    const c = this.spawn(-g.side, GRAB.pincerType, false, true);
     if (!c) return;
     g.partner = c;
     const travel = (g.dist() - ENEMY.contactDist) * c.speed / g.speed + c.speed * GRAB.pincerDelay;
@@ -1521,7 +1538,7 @@ export default class GameScene extends Phaser.Scene {
     // entra del lado contrario a los fans que haya (el de la selfie esperando, uno que todavía se va)
     const fan = this.props.find((p) => p.kind === 'bystander' && p.alive);
     const side = fan ? -fan.side : Math.random() < 0.5 ? -1 : 1;
-    const e = this.spawn(side, 'boss') || this.spawn(-side, 'boss');
+    const e = this.spawn(side, 'boss') || this.spawn(-side, 'boss') || this.spawn(side, 'boss', undefined, true);
     if (!e) { this.bossPending = true; return; }
     e.maxHp = e.hp = ENEMY_TYPES.boss.hp[0] + this.bossCount * BOSS.hpPerBoss;
     e.drawPips();
@@ -1605,7 +1622,11 @@ export default class GameScene extends Phaser.Scene {
     const side = this.spawnSide();
     if (this.spawn(side) || this.spawn(-side)) this.burstLeft--;
     // De vez en cuando, un fan que cruza a sacarse una foto
-    if (this.kills >= BYSTANDER.fromKills && this.now() >= this.fanReadyAt && Math.random() < BYSTANDER.chance) this.spawnFan(rnd(), false);
+    // (por un lado libre: no encima del que acaba de entrar)
+    if (this.kills >= BYSTANDER.fromKills && this.now() >= this.fanReadyAt && Math.random() < BYSTANDER.chance) {
+      const s = [rnd()].map((r) => (this.edgeBusy(r) ? -r : r))[0];
+      if (!this.edgeBusy(s)) this.spawnFan(s, false);
+    }
     this.spawnTimer = this.burstLeft > 0 ? Phaser.Math.FloatBetween(...SPAWN.gap) : 0;
   }
 
@@ -1626,11 +1647,13 @@ export default class GameScene extends Phaser.Scene {
       o.step = 1;
     } else if (o.step === 1) {
       if (!halfway(o.first, o.from)) return;
-      this.spawn(-o.first.side, 'normal');
+      if (!this.spawn(-o.first.side, 'normal')) return;
       o.step = 2;
     } else if (o.step === 2) {
       if (this.kills < 1) return;
-      o.third = this.spawn(rnd(), 'normal');
+      const s3 = rnd();
+      o.third = this.spawn(s3, 'normal') || this.spawn(-s3, 'normal');
+      if (!o.third) return;
       o.from = o.third ? o.third.dist() : 0;
       o.step = 3;
     } else if (!o.third || halfway(o.third, o.from)) {
@@ -1712,7 +1735,18 @@ export default class GameScene extends Phaser.Scene {
       const row = this.enemies.filter((e) => e.alive && e.side === side).sort((a, b) => a.dist() - b.dist());
       // Mientras te agarran, los demás no pegan
       // (mientras te agarran, festejás o perdiste, nadie arranca a pegar)
-      row.forEach((e, i) => e.update(worldDt, ENEMY.contactDist + i * ENEMY.spacing, i === 0 && !this.grab && this.mode !== 'over' && t >= this.festejoUntil, frozen));
+      row.forEach((e, i) => {
+        // el que viene corriendo y alcanza al de adelante sigue caminando detrás (lo atravesaba y se veían encimados)
+        // y el que camina detrás de otro que avanza no se le mete encima: frena a ENEMY.spacing de él (no detrás del
+        // tirador, que se queda lejos tirando, ni del que está en el aire)
+        const prev = row[i - 1];
+        if (i > 0 && e.running && e.dist() - prev.dist() < ENEMY.spacing * 1.5) e.calm = true;
+        let stop = ENEMY.contactDist + i * ENEMY.spacing;
+        if (i > 0 && !e.running && prev.state === 'approach' && !(prev.bottles > 0) && !prev.airborne) {
+          stop = Math.max(stop, prev.dist() + ENEMY.spacing - (e.contact() - ENEMY.contactDist));
+        }
+        e.update(worldDt, stop, i === 0 && !this.grab && this.mode !== 'over' && t >= this.festejoUntil, frozen);
+      });
     }
     for (const p of this.props) if (!frozen || p.painHold) p.update(worldDt);
     // Las barritas de vida de los enemigos se esconden (fundido, como la interfaz) en cámara lenta (remate o poder)
@@ -1836,7 +1870,7 @@ export default class GameScene extends Phaser.Scene {
     return {
       lives: this.lives, maxLives: PLAYER.lives, score: this.score, best: this.best,
       combo: this.combo, mult: this.mult(), power: this.power, kills: this.kills, maxCombo: this.maxCombo,
-      newBest: this.newBest, mode: this.mode,
+      newBest: this.newBest, mode: this.mode, wave: this.wave,
       challengesDone: this.challengesDone, challengesTotal: CHALLENGES.perRun,
     };
   }
