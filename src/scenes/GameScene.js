@@ -202,6 +202,7 @@ export default class GameScene extends Phaser.Scene {
     this.fanSafeUntil = { [-1]: -99, [1]: -99 }; // hasta cuándo un toque de cada lado no le pega al fan (fanGrace)
     this.curStreak = 0;
     this.introduced = new Set();   // tipos especiales que ya se presentaron en esta partida
+    this.swarmed = new Set();      // oleadas en las que ya entró el amontonamiento (WAVE.swarm)
     this.presenting = null;        // los que están entrando solos (lista)
     this.fanReadyAt = 0;
     this.initChallenges();
@@ -1662,6 +1663,23 @@ export default class GameScene extends Phaser.Scene {
       this.introduced.add(fresh[0]);
       const e = this.spawn(this.spawnSide(), fresh[0], true);
       this.presenting = e ? [e, e.partner].filter(Boolean) : null;
+      return;
+    }
+    // Amontonamiento (WAVE.swarm): pasado 'at' de la oleada, con la pantalla casi vacía, entran varios de cada lado a
+    // la vez y te rodean (así sale el modo diablo). Mientras espera que se calme no entra nadie más
+    const sw = WAVE.swarm;
+    if (sw?.waves.includes(this.wave) && !this.swarmed.has(this.wave) && this.waveProgress() >= sw.at) {
+      if (this.enemies.filter((e) => e.alive).length > sw.calm) return;
+      this.swarmed.add(this.wave);
+      const n = Math.min(sw.perSide, Math.floor((WAVE.every - this.waveSpawned) / 2));
+      for (const side of [-1, 1]) for (let k = 0; k < n; k++) {
+        const e = this.spawn(side, 'normal', false, true);
+        if (!e) continue;
+        e.approach = 'walk';   // todos caminando: llegan juntos, en fila
+        e.root.x += side * k * sw.spread;
+      }
+      this.burstLeft = 0; this.nextBurst = null; this.burstReady = false;
+      this.spawnTimer = Phaser.Math.FloatBetween(...SPAWN.pause);
       return;
     }
     // Tandas con tope de enemigos vivos (SPAWN): la tanda siguiente espera a que haya lugar para ella entera y un

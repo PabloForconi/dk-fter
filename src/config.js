@@ -610,6 +610,10 @@ export const WAVE = {
   zoomOut: 0.7,
   afterFest: 0.4,
   tints: [[0xff7a3a, 0.2], [0xff2f6d, 0.18], [0x3affc8, 0.14], [0x3a6bff, 0.22], [0xffd166, 0.16]],
+  // Amontonamiento (pedido del usuario, para que el modo diablo salga jugando): en estas oleadas, pasado 'at' de la
+  // oleada, se espera a que queden como mucho 'calm' enemigos vivos y entran perSide zombies comunes de cada lado a
+  // la vez, caminando en fila (separados 'spread' px): te rodean y se activa la furia (RAGE)
+  swarm: { waves: [2], at: 0.75, calm: 1, perSide: 3, spread: 130 },
 };
 
 // Desafíos: 'perRun' al azar por partida; cada uno da 'bonus' puntos
@@ -930,7 +934,7 @@ export const CAMERA = {
   gameOverZoom: 0.1,
   // Festejo (oleada ganada, jefe derrotado): la cámara se acerca a Duki y lo centra mientras festeja
   festejoZoom: 0.38,     // (0,5 dejaba poco cielo y poco piso: el usuario lo quiere un poco más abierto y más arriba)
-  festejoFocusY: 675,
+  festejoFocusY: 655,   // (690, después 675: el usuario la quería un poco más arriba)
   festejoLerp: 0.93,     // qué tan rápido entra y sale (más bajo = más rápido)
   // Cámara lenta (remate o poder): zoom extra al azar entre slowZoomMin y slowZoomMax (cada vez distinto:
   // al menos slowZoomMinDiff del anterior), un poco más cerca con más enemigos, e inclinación.
