@@ -91,6 +91,42 @@ export const DUST = {
   gapX: 1650, gapAt: 1,
 };
 
+// Animalitos del fondo (src/entities/Critters.js; arte: node tools/extras.mjs, de material/Extras). Posiciones en px del
+// PSD del fondo; tiempos en s; velocidades en px del mundo por s. scale: el arte se exporta al doble (tools/nombres/extras.json).
+// tint: los oscurece (multiplica el color; también la línea de luz verde del borde, que era muy fuerte: pedido del usuario)
+export const CRITTERS = {
+  // la rata cruza la pantalla de punta a punta por uno de los 'paths' al azar (y: donde apoya, en el PSD; depth: dentro
+  // del fondo): por el borde de arriba de la pared o por el borde de la calle, al pie de la pared (delante del piso);
+  // cada
+  // 'every' s una; con stopChance frena en algún lugar entre stopAt (fracción de lo que se ve), se para en dos patas,
+  // mira y sigue. animSpeed: a esta velocidad las patas van a la velocidad del video
+  rat: {
+    enabled: true, paths: [{ y: 1323, depth: 3.05 }, { y: 1614, depth: 4.2 }], sf: 0.8, scale: 0.5, origin: [0.75, 0.8], tint: 0x5a5a5a,
+    first: [3, 7], every: [8, 18], speed: [340, 440], animSpeed: 380, stopChance: 0.5, stopAt: [0.2, 0.8],
+    standSpeed: 1, margin: 120,
+  },
+  // el murciélago revolotea alrededor de un farol (lamps: x de los faroles de la capa de los árboles que usa, lampY su luz),
+  // 'above' px por encima de la luz, en un ocho irregular de orbit [ancho, alto]; a los 'stay' s baja y se esconde
+  // detrás de la pared (wallTop: el borde de arriba de la pared en el PSD; hideBelow px más abajo ya no se ve), y
+  // 'hidden' s después sube en otro farol de los que se ven (o con restChance descansa 'rest' s).
+  // flap: velocidad del aleteo (el video es lento); pull/damp: cuánto lo tira el punto al que va y cuánto frena; bob:
+  // lo que sube y baja con cada aleteo; tilt: cuánto se inclina según hacia dónde va
+  bat: {
+    // scale 0,32: más chico que el arte exportado (0,5 era el tamaño del principio; pedido del usuario). Más rápido y
+    // errático que al principio (speed 260, pull 9, flap 2,5, sin quiebres): cada 'dart' s el punto al que va salta
+    // hasta dartSize px para un lado al azar
+    // lamps: de a pares por lado (los dos de la izquierda y los dos de la derecha); sin los dos del medio (1607, 2302:
+    // detrás de Duki; pedido del usuario). Al terminar de revolotear, a veces (hopChance) vuela al otro farol de su par
+    // (si se ve) en vez de esconderse, con una curva hacia arriba (hopArc px). far: cada vez que sube sale de un tamaño
+    // al azar entre far y 1 veces scale (más chico = más lejos: también se mueve menos y más lento, en proporción)
+    enabled: true, lamps: [[321, 722], [2671, 3474]], hopChance: 0.4, hopArc: 70, far: 0.6,
+    lampY: 1189, wallTop: 1321, sf: 0.6, depth: 2.6, scale: 0.32, tint: 0x5a5a5a,
+    first: [2, 5], stay: [3, 7], hidden: [1.5, 4], rest: [6, 14], restChance: 0.3,
+    above: 20, orbit: [55, 25], orbitSpeed: 2.6, speed: 480, pull: 22, damp: 6, bob: 90, bobRate: 16, tilt: 0.05, flap: 4.5,
+    dart: [0.12, 0.35], dartSize: [55, 35], hideBelow: 35,
+  },
+};
+
 // Textos: Bangers (va incluida en el juego, BootScene la carga antes de crear cualquier texto)
 export const FONT = 'Bangers, "Arial Black", Impact, sans-serif';
 // Fuentes por tipo de texto (textStyle(..., { font: 'cartel' })): scale corrige el tamaño para que ocupen parecido a

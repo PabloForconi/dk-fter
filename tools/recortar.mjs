@@ -632,6 +632,7 @@ if (flag('solo-colocar')) {
       const rgba = cut(f), m = Buffer.alloc(N);
       for (let p = 0; p < N; p++) m[p] = rgba[p * 4 + 3];
       fs.writeFileSync(path.join(opt('mascaras'), i + '.bin'), m);
+      fs.writeFileSync(path.join(opt('mascaras'), i + '.rgb'), f);   // el color del original, para lo que se fuerza opaco
     });
   }
   console.log('COLOCAR ' + JSON.stringify(place)); process.exit(0);
@@ -658,10 +659,54 @@ function maskCap(rgba, i) {
   const file = path.join(MASKS, i + '.bin');
   if (!fs.existsSync(file)) return;
   const m = fs.readFileSync(file), big = filtro(m, MASK_GROW, Math.max, 0), core = filtro(m, MASK_IN, Math.min, 255);
+  const rgbFile = path.join(MASKS, i + '.rgb'); origRGB = fs.existsSync(rgbFile) ? fs.readFileSync(rgbFile) : null;
   for (let q = 0; q < N; q++) {
     const p = q * 4 + 3;
-    if (core[q] === 255 && rgba[p] >= 8) rgba[p] = 255;
+    if (core[q] === 255 && rgba[p] < 250) {
+      // el color del _cutout semitransparente sale teñido (el blanco del ojo, rosado): se mezcla con el del original
+      if (origRGB) { const a = rgba[p] / 255; for (let c = 0; c < 3; c++) rgba[q * 4 + c] = rgba[q * 4 + c] * a + origRGB[q * 3 + c] * (1 - a); }
+      if (origRGB || rgba[p] >= 8) rgba[p] = 255;
+    }
     else if (rgba[p] > big[q]) rgba[p] = big[q];
+  }
+}
+let origRGB = null;   // color del cuadro del video original (con fondo) del cuadro en curso
+
+// huecos chicos cerrados (no se llega a ellos desde afuera sin pasar por lo opaco): en algunos cuadros de la
+// caminata de los zombies el centro del ojo queda transparente en el _cutout y también en el recorte viejo (lo
+// tomaba como fondo), así que el tope no lo arregla. Se rellenan los de hasta HOLE_FILL px del video con el color
+// del video original (si no hay, el de alrededor, de afuera hacia adentro). DEBUG_HUECOS=1 lista cada uno.
+const HOLE_FILL = 120;
+function fillHoles(rgba) {
+  const A = (q) => rgba[q * 4 + 3], out = new Uint8Array(N), st = [];
+  for (let x = 0; x < VW; x++) st.push(x, (VH - 1) * VW + x);
+  for (let y = 0; y < VH; y++) st.push(y * VW, y * VW + VW - 1);
+  while (st.length) { const q = st.pop(); if (out[q] || A(q) >= 250) continue; out[q] = 1; const x = q % VW, y = (q / VW) | 0;
+    if (x > 0) st.push(q - 1); if (x < VW - 1) st.push(q + 1); if (y > 0) st.push(q - VW); if (y < VH - 1) st.push(q + VW); }
+  const seen = new Uint8Array(N);
+  for (let q0 = 0; q0 < N; q0++) {
+    if (out[q0] || seen[q0] || A(q0) >= 250) continue;
+    const s = [q0], px = []; seen[q0] = 1;
+    while (s.length && px.length <= HOLE_FILL) { const p = s.pop(); px.push(p); const x = p % VW, y = (p / VW) | 0;
+      for (const nq of [x > 0 ? p - 1 : -1, x < VW - 1 ? p + 1 : -1, y > 0 ? p - VW : -1, y < VH - 1 ? p + VW : -1])
+        if (nq >= 0 && !seen[nq] && !out[nq] && A(nq) < 250) { seen[nq] = 1; s.push(nq); } }
+    if (px.length > HOLE_FILL) { while (s.length) { const p = s.pop(); const x = p % VW, y = (p / VW) | 0;   // marcar el resto
+      for (const nq of [x > 0 ? p - 1 : -1, x < VW - 1 ? p + 1 : -1, y > 0 ? p - VW : -1, y < VH - 1 ? p + VW : -1])
+        if (nq >= 0 && !seen[nq] && !out[nq] && A(nq) < 250) { seen[nq] = 1; s.push(nq); } } continue; }
+    // color: los que tienen algo de alfa ya tienen el suyo; los de alfa ~0 toman el promedio de los vecinos con color
+    if (origRGB) for (const p of px) { const a = A(p) / 255; for (let c = 0; c < 3; c++) rgba[p * 4 + c] = rgba[p * 4 + c] * a + origRGB[p * 3 + c] * (1 - a); }
+    const need = new Set(origRGB ? [] : px.filter((p) => A(p) < 8));
+    while (need.size) {
+      const done = [];
+      for (const p of need) { const x = p % VW, y = (p / VW) | 0; let r = 0, g = 0, b = 0, c = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const nq = (y + dy) * VW + x + dx;
+          if ((dx || dy) && !need.has(nq) && rgba[nq * 4 + 3] >= 8) { r += rgba[nq * 4]; g += rgba[nq * 4 + 1]; b += rgba[nq * 4 + 2]; c++; } }
+        if (c) done.push([p, r / c, g / c, b / c]); }
+      if (!done.length) break;
+      for (const [p, r, g, b] of done) { rgba[p * 4] = r; rgba[p * 4 + 1] = g; rgba[p * 4 + 2] = b; rgba[p * 4 + 3] = 255; need.delete(p); }
+    }
+    for (const p of px) rgba[p * 4 + 3] = 255;
+    if (process.env.DEBUG_HUECOS) console.log('hueco', curFrame, px.length, px[0] % VW, (px[0] / VW) | 0);
   }
 }
 
@@ -672,7 +717,7 @@ let n = 0, clipped = 0;
 await frames(async (f, i) => {
   if (i < from || i > to || (list && !list.includes(i))) return;
   curFrame = i; const rgba = cut(f);
-  if (MASKS) maskCap(rgba, i);
+  if (MASKS) { maskCap(rgba, i); fillHoles(rgba); }
   // ventana del video que cae en el cuadro del atlas (pies en el pivote)
   const sw = Math.round(SRC_W / place.scale), sh = Math.round(SRC_H / place.scale);
   const sx = Math.round(place.cx - PIVOT.x * SRC_W / place.scale), sy = Math.round(place.feet + 1 - PIVOT.y * SRC_H / place.scale);

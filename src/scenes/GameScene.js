@@ -6,6 +6,7 @@ import {
 import { sound } from '../systems/Audio.js';
 import { textStyle } from '../systems/Text.js';
 import { createBackground } from '../systems/Background.js';
+import { createCritters } from '../entities/Critters.js';
 import Player from '../entities/Player.js';
 import Enemy from '../entities/Enemy.js';
 import { Bystander, Bottle } from '../entities/Props.js';
@@ -22,6 +23,7 @@ export default class GameScene extends Phaser.Scene {
     createBackground(this);
     // el fondo va todo en una capa: el modo diablo le pone un filtro de color (rageTintTo)
     this.bgLayer = this.add.layer(this.children.list.filter((o) => o.depth < 4.5)).setDepth(0);
+    this.critters = createCritters(this);   // la rata de la pared y el murciélago de los faroles (dentro de bgLayer)
     this.player = new Player(this);
     this.enemies = [];
     this.props = [];          // botellas, fans y corazones
@@ -1809,6 +1811,7 @@ export default class GameScene extends Phaser.Scene {
     // lo que se les cae al salir volando (el palo del policía)
     this.debris = (this.debris ?? []).filter((d) => !d.gone);
     if (!frozen) for (const d of this.debris) d.update(worldDt);
+    this.critters?.update(frozen ? 0 : worldDt, frozen || !dt ? 0 : worldDt / dt);
     // Las barritas de vida de los enemigos se esconden (fundido, como la interfaz) en cámara lenta (remate o poder)
     // y cuando todo se frena al perder
     const pipsOut = slow || !!this.powerCam || this.mode === 'over';

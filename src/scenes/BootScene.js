@@ -30,6 +30,7 @@ export default class BootScene extends Phaser.Scene {
     this.load.font('Sedgwick Ave Display', sedgwick, 'woff2');
     loadBackground(this);
     for (const key of Object.keys(SPRITES)) this.load.multiatlas(key, `assets/${key}.json`, 'assets/');
+    this.load.multiatlas('extras', 'assets/extras.json', 'assets/');   // animalitos del fondo (tools/extras.mjs)
     // lo que se les cae al salir volando (el palo del policía)
     for (const spr of Object.values(ENEMY_SPRITES)) if (spr.drop) this.load.image(spr.drop.key, spr.drop.file);
   }
@@ -52,6 +53,14 @@ export default class BootScene extends Phaser.Scene {
       for (const key of Object.values(sp.anims)) {
         const frames = names.filter((n) => n.startsWith(key + '_')).sort().map((frame) => ({ key: atlas, frame }));
         if (frames.length) this.anims.create({ key, frames, frameRate: 24, repeat: sp.loops.includes(key) ? -1 : 0 });
+      }
+    }
+    // animalitos del fondo: una animación por acción (la rata corriendo y el murciélago, en loop)
+    if (this.textures.exists('extras')) {
+      const names = this.textures.get('extras').getFrameNames();
+      for (const key of ['rata_corre', 'rata_para', 'murcielago_vuela']) {
+        const frames = names.filter((n) => n.startsWith(key + '_')).sort().map((frame) => ({ key: 'extras', frame }));
+        if (frames.length) this.anims.create({ key, frames, frameRate: 24, repeat: key === 'rata_para' ? 0 : -1 });
       }
     }
     makeShadowTexture(this);

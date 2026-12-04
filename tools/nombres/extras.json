@@ -1,0 +1,11 @@
+{
+  "_comentario": "Animalitos del fondo (material/Extras): qué tramo de cada video _cutout es cada acción. ancla: punto del video (px) que va al pivote del cuadro (la rata, la punta de la nariz a la altura de las patas; el murciélago, el centro del cuerpo). escala: tamaño en el juego (el cuadro se exporta a 'export' veces eso y el juego lo achica). Lo arma node tools/extras.mjs",
+  "export": 2,
+  "lienzo": [1400, 800],
+  "pivote": [0.75, 0.8],
+  "acciones": {
+    "rata_corre": { "video": "fH0TSGVCDY", "desde": 10, "hasta": 44, "escala": 0.14, "ancla": [894, 537] },
+    "rata_para": { "video": "huYWs2ovqL", "desde": 3, "hasta": 90, "escala": 0.14, "ancla": [928, 538] },
+    "murcielago_vuela": { "video": "s7afc8Kl8e", "desde": 5, "hasta": 52, "escala": 0.09, "ancla": [573, 390], "pivote": [0.5, 0.5] }
+  }
+}
