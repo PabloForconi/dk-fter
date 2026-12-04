@@ -14,7 +14,8 @@ export const CUADROS_DUKI = 'material/_trabajo/duki';        // una carpeta por 
 export const EFECTOS = 'material/Props/efectos';
 
 // Clave de un video de Magnific: el nombre sin 'magnific_', sin '-static-locked-off-camera' y sin extensión
-export const claveVideo = (f) => path.basename(f).replace('magnific_', '').replace('-static-locked-off-camera', '').replace(/\.\w+$/, '');
+// (los _cutout, el mismo video ya sin fondo, tienen la misma clave)
+export const claveVideo = (f) => path.basename(f).replace('magnific_', '').replace('-static-locked-off-camera', '').replace(/\.\w+$/, '').replace(/_cutout$/, '');
 
 // Todos los videos (.mov/.mp4) de material/, en cualquier subcarpeta (menos _trabajo y _viejo)
 export function videos(dir = MATERIAL) {
@@ -30,3 +31,17 @@ export function videos(dir = MATERIAL) {
 
 // El primer video que cumple test(nombreDeArchivo), o null
 export const buscarVideo = (test) => videos().find((p) => test(path.basename(p))) ?? null;
+
+// El video ya sin fondo (_cutout) de un video, si existe; si no, el mismo
+export const conCutout = (p) => {
+  if (!p || esCutout(p)) return p;
+  const base = path.basename(p).replace(/\.\w+$/, '') + '_cutout';
+  return videos().find((v) => path.basename(v).replace(/\.\w+$/, '') === base) ?? p;
+};
+// ...y al revés: el original con fondo de un _cutout (en Old/), o null
+export const sinCutout = (p) => {
+  if (!p || !esCutout(p)) return null;
+  const base = path.basename(p).replace(/\.\w+$/, '').replace(/_cutout$/, '');
+  return videos().find((v) => path.basename(v).replace(/\.\w+$/, '') === base) ?? null;
+};
+export const esCutout = (p) => /_cutout\.\w+$/i.test(p);

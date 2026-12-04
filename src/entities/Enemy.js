@@ -650,19 +650,35 @@ export default class Enemy {
       delete this.sprite.preUpdate;
       this.sprite.clearTint();
       this.playAnim('fly', 1.3, true);   // (la caída normal la vuelve a poner con su velocidad, más abajo)
+      this.flyShadowStart();
+      // lo que se le cae (el palo del policía): sale aparte cuando la animación llega al cuadro donde lo suelta
+      const drop = this.spr.drop;
+      if (drop && this.scene.textures.exists(drop.key)) {
+        const onFrame = (a, frame) => {
+          if (frame.index - 1 < drop.frame) return;
+          this.sprite.off('animationupdate', onFrame);
+          this.dropItem(drop, !!strike.power);
+        };
+        this.sprite.on('animationupdate', onFrame);
+      }
     }
     // el sprite ya se va acostando en la animación: gira poco (la silueta, de canto)
     const spin = this.sprite ? 0.12 : 1;
+    // vuelo de este dibujo (ENEMY.flyMul, se ajusta en pantalla con ?debug): distancia, altura y tiempo en el aire
+    // (x estos números), para la muerte normal o la fuerte (remate, pesado o poder)
+    const fm = ENEMY.flyMul?.[this.look]?.[strike.finisher || strike.heavy || strike.power ? 'fuerte' : 'normal'] ?? {};
+    const dist = fm.dist ?? 1, alt = fm.alt ?? 1, T = fm.time ?? 1;
     if (strike.power && this.sprite) {
       // Poder con arte: gira alrededor del torso (no de los pies: el cuerpo de "sale volando" está 200-400 px más
       // arriba y revoleado así daba vueltas locas), menos de una vuelta, y se desvanece antes
-      const dur = R.Between(900, 1300), mid = 260 * this.type.scale;
+      const dur = R.Between(900, 1300) * T, mid = 260 * this.type.scale;
+      if (T !== 1) this.sprite.anims.timeScale = 1.3 / T;
       this.sprite.y += mid;
       this.body.y -= mid;
-      tw.add({ targets: this.root, x: this.root.x + this.side * R.Between(700, 1500), duration: dur, ease: 'Cubic.out' });
-      tw.add({ targets: this.body, y: this.body.y - R.Between(250, 700), duration: dur * 0.45, ease: 'Quad.out', yoyo: true });
+      tw.add({ targets: this.root, x: this.root.x + this.side * R.Between(700, 1500) * dist, duration: dur, ease: 'Cubic.out' });
+      tw.add({ targets: this.body, y: this.body.y - R.Between(250, 700) * alt, duration: dur * 0.45, ease: 'Quad.out', yoyo: true });
       tw.add({ targets: this.body, angle: -this.facing * R.Between(150, 360), duration: dur, ease: 'Cubic.out' });
-      tw.add({ targets: this.root, alpha: 0, delay: dur * 0.4, duration: dur * 0.4, onComplete: () => this.destroy() });
+      this.vanish(dur * 0.4, dur * 0.4);
       return;
     }
     if (strike.power) {
@@ -671,39 +687,124 @@ export default class Enemy {
       tw.add({ targets: this.root, x: this.root.x + this.side * R.Between(700, 1500), duration: dur, ease: 'Cubic.out' });
       tw.add({ targets: this.body, y: -R.Between(250, 800), duration: dur * 0.45, ease: 'Quad.out', yoyo: true });
       tw.add({ targets: this.body, angle: R.Between(-900, 900), duration: dur });
-      tw.add({ targets: this.root, alpha: 0, delay: dur * 0.6, duration: dur * 0.4, onComplete: () => this.destroy() });
+      this.vanish(dur * 0.6, dur * 0.4);
       return;
     }
-    const DF = ENEMY.deathFly, fly = strike.bottle ? DF.bottle : DF.base + strike.knockback * DF.perKnock;
+    const DF = ENEMY.deathFly, fly = (strike.bottle ? DF.bottle : DF.base + strike.knockback * DF.perKnock) * dist;
     if (this.airborne) {
       // Interceptado en el aire: sale despedido para atrás, sube un poco y cae al piso
       const y0 = this.body.y;
       tw.add({ targets: this.root, x: this.root.x + this.side * fly, duration: 800, ease: 'Cubic.out' });
       tw.add({ targets: this.body, y: y0 - 140, duration: 220, ease: 'Quad.out', onComplete: () => tw.add({ targets: this.body, y: 0, duration: 380, ease: 'Quad.in' }) });
       tw.add({ targets: this.body, angle: -this.facing * 300 * spin, duration: 650 });
-      tw.add({ targets: this.root, alpha: 0, delay: 650, duration: 300, onComplete: () => this.destroy() });
+      this.vanish(300, 300);   // ya no se ve cuando toca el piso (cae a los 600 ms)
       return;
     }
     if (this.sprite) {
       // Sale volando con su animación (que ya lo levanta y lo acuesta) y cae al piso justo en landFrame: ahí la
       // animación se queda quieta, con el cuerpo bajado para que quede tirado en el piso, y se desvanece
       const { landFrame, ground } = this.spr.fly;
-      const land = strike.finisher ? 900 : 620, up = strike.finisher ? 380 : 220;
-      const lift = strike.finisher ? (strike.type === 'punch' ? 300 : 140) : 40;   // el uppercut lo levanta más
+      const land = (strike.finisher ? 900 : 620) * T, up = (strike.finisher ? 380 : 220) * T;
+      const lift = (strike.finisher ? (strike.type === 'punch' ? 300 : 140) : 40) * alt;   // el uppercut lo levanta más
       this.playAnim('fly', landFrame / 24 / (land / 1000), true);
       this.sprite.on('animationupdate', (a, frame) => { if (frame.index - 1 >= landFrame) this.sprite.anims.pause(); });
       tw.add({ targets: this.root, x: this.root.x + this.side * fly, duration: land + 150, ease: 'Cubic.out' });
       tw.add({ targets: this.body, y: -lift, duration: up, ease: 'Quad.out',
         onComplete: () => tw.add({ targets: this.body, y: ground * this.type.scale, duration: land - up, ease: 'Quad.in' }) });
+      // se va acostando mientras cae (landAngle: en el cuadro del video queda torcido), alrededor del centro del dibujo
+      const { landAngle, landCenter, landDrop = 0 } = this.spr.fly;
+      if (landAngle) {
+        const s = this.sprite, x0 = s.x, y0 = s.y;
+        const cx = landCenter[0] - s.displayOriginX, cy = landCenter[1] - s.displayOriginY;
+        const turn = { k: 0 };
+        tw.add({ targets: turn, k: 1, delay: up * 0.5, duration: land - up * 0.5, ease: 'Sine.easeInOut',
+          onUpdate: () => {
+            const a = Phaser.Math.DegToRad(landAngle * turn.k), c = Math.cos(a), n = Math.sin(a);
+            s.rotation = a;
+            s.x = x0 + cx - (cx * c - cy * n);
+            s.y = y0 + cy - (cx * n + cy * c) + landDrop * turn.k;
+          } });
+      }
       // se va desvaneciendo en la segunda mitad de la caída: cuando toca el piso ya no se ve
-      tw.add({ targets: this.root, alpha: 0, delay: land * 0.5, duration: land * 0.5, onComplete: () => this.destroy() });
+      // empieza a desvanecerse ENEMY.deathFadeFrames cuadros antes del último (landFrame) y en ese ya no se ve. Va con
+      // los cuadros de la animación (no con el reloj: si el juego va lento, la animación se atrasa y se iba antes de caer):
+      // en cada cuadro baja hacia lo que le toca, suave durante lo que dura un cuadro
+      const ff = ENEMY.deathFadeFrames;
+      if (ff) {
+        this.scene.fxObj?.(this.root);
+        const fadeTo = (a, frame) => {
+          const f = frame.index - 1;
+          if (f < landFrame - ff || !this.root.active) return;
+          const to = Phaser.Math.Clamp((landFrame - f) / ff, 0, 1);
+          const dur = 1000 / 24 / Math.max(0.05, this.sprite.anims.timeScale);
+          this.fadeTw?.stop();   // (solo el desvanecido: el vuelo también es un tween del mismo contenedor)
+          this.fadeTw = tw.add({ targets: this.root, alpha: to, duration: dur, onComplete: () => { if (to <= 0) this.destroy(); } });
+          if (to <= 0) this.sprite.off('animationupdate', fadeTo);
+        };
+        this.sprite.on('animationupdate', fadeTo);
+      } else this.vanish(land * 0.5, land * 0.5);
       return;
     }
     const lift = strike.finisher ? (strike.type === 'punch' ? 420 : 240) : 160;  // el uppercut lo levanta más
     tw.add({ targets: this.root, x: this.root.x + this.side * fly, duration: strike.finisher ? 900 : 650, ease: 'Cubic.out' });
     tw.add({ targets: this.body, y: -lift, duration: strike.finisher ? 380 : 260, ease: 'Quad.out', yoyo: true });
     tw.add({ targets: this.body, angle: -this.facing * 220 * spin, duration: 650 });
-    tw.add({ targets: this.root, alpha: 0, delay: 350, duration: 300, onComplete: () => this.destroy() });
+    this.vanish(200, 300);   // ya no se ve cuando toca el piso (cae a los 520 ms; con remate, 760)
+  }
+
+  // Tira aparte lo que se le cae (drop: el palo del policía) desde donde estaba en el cuadro: center y angle en px
+  // del cuadro, pasados al mundo con la transformación del sprite (escala, espejado y giro del cuerpo)
+  dropItem(drop, power) {
+    const s = this.sprite, m = s.getWorldTransformMatrix();
+    const lx = drop.center[0] - s.displayOriginX, ly = drop.center[1] - s.displayOriginY;
+    const a = drop.angle * Math.PI / 180, ux = Math.cos(a) * 50, uy = Math.sin(a) * 50;
+    const p0 = m.transformPoint(lx, ly), p1 = m.transformPoint(lx + ux, ly + uy);
+    const ang = Math.atan2(p1.y - p0.y, p1.x - p0.x) * 180 / Math.PI, scale = Math.hypot(p1.x - p0.x, p1.y - p0.y) / 50;
+    this.scene.addDebris?.(drop.key, p0.x, p0.y, ang, scale, this.side, power);
+  }
+
+  // Se desvanece desde delay ms durante dur ms; sin ENEMY.deathFade se ve entero hasta donde terminaría de
+  // desvanecerse, se queda ENEMY.deathLinger s ahí y se va rápido (para ver la animación de salir volando entera)
+  vanish(delay, dur) {
+    const E = ENEMY, sc = this.scene;
+    sc.fxObj?.(this.root);   // al reintentar se saca (clearFx)
+    // los que todavía no tienen arte (placeholders) se desvanecen siempre mientras caen: no quedan tirados a la vista
+    if (E.deathFade !== false || !this.sprite) { sc.tweens.add({ targets: this.root, alpha: 0, delay, duration: dur, onComplete: () => this.destroy() }); return; }
+    sc.tweens.add({ targets: this.root, alpha: 0, delay: delay + dur + E.deathLinger * 1000, duration: E.deathOut * 1000, onComplete: () => this.destroy() });
+  }
+
+  // Sombra al salir volando (con arte): se ensancha con lo que ocupa el cuerpo (el recorte del cuadro: acostado
+  // mide mucho más que parado), se centra debajo de él y se achica y aclara con la altura (SHADOWS.fly). Cada cuadro
+  // del juego (ya no lo actualiza GameScene), con la posición, la rotación y la escala reales del dibujo
+  flyShadowStart() {
+    const F = SHADOWS.fly;
+    if (!F || !this.sprite) return;
+    const idle = this.scene.anims.get(this.spr.anims.idle)?.frames[0]?.frame;
+    const sh = this.shadow;
+    this.fs = { w0: sh.displayWidth, h0: sh.displayHeight, a0: sh.alpha, w: sh.displayWidth, x: sh.x,
+      idleW: (idle?.data.spriteSourceSize?.w ?? 0) * this.type.scale };
+    this.flyShadowFn = (time, delta) => this.flyShadow(delta / 1000);
+    this.scene.events.on('update', this.flyShadowFn);
+  }
+
+  flyShadow(dt) {
+    if (!this.root.active || !this.sprite.active) { this.scene.events.off('update', this.flyShadowFn); return; }
+    const F = SHADOWS.fly, s = this.sprite, b = s.frame.data.spriteSourceSize, m = s.getWorldTransformMatrix();
+    let x0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [u, v] of [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]]) {
+      const p = m.transformPoint(u - s.displayOriginX, v - s.displayOriginY);
+      x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y);
+    }
+    const fs = this.fs, k = Math.min(1, dt * F.follow);
+    const w = fs.w0 + Math.max(0, x1 - x0 - fs.idleW) * F.grow;
+    fs.w += (w - fs.w) * k;
+    fs.x += ((x0 + x1) / 2 - this.root.x - fs.x) * k;
+    // en el aire: más chica y más clara (lo más bajo del dibujo respecto del piso)
+    const air = Math.max(F.airMin, 1 - Math.max(0, this.root.y - y1) / F.airHeight);
+    // más ancha y más finita a la vez (si no quedaba enorme), con el centro siempre en la misma línea del piso
+    const thin = Math.max(F.minH, fs.h0 * Math.pow(fs.w0 / Math.max(fs.w0, fs.w), F.thin));
+    this.shadow.setDisplaySize(fs.w * air, thin * air).setAlpha(fs.a0 * air);
+    this.shadow.x = fs.x;
   }
 
   destroy() { this.root.destroy(); }

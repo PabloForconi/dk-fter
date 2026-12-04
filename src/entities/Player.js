@@ -33,6 +33,13 @@ export default class Player {
   // Siempre a velocidad 1: si no, Phaser le deja la velocidad del último golpe (timeScale) y el idle
   // se ve acelerado o lento según lo que hayas hecho antes
   idle() { this.holdFrame = null; this.sprite.play({ key: 'idle', timeScale: 1 }); }
+  // de una pausa (el uno-dos esperando el segundo toque) a la guardia con el final de otra animación (la vuelta del
+  // jab); al terminar pasa a la guardia sola (animationcomplete)
+  release(r) {
+    if (!r || !this.scene.anims.exists(r.key)) return this.idle();
+    this.holdFrame = null;
+    this.sprite.play({ key: r.key, timeScale: r.speed ?? 1, startFrame: r.from ?? 0 });
+  }
   celebrate() { if (this.scene.anims.exists('festejo')) this.sprite.play({ key: 'festejo', timeScale: ACCIONES.festejo.speed ?? 1 }); }
 
   face(dir) {

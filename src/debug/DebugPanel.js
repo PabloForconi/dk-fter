@@ -6,16 +6,62 @@
 // - "Todos juntos" trae uno de cada tipo a la vez (una sola vez). "Juego normal" vuelve a la aparición de siempre.
 // - FAN y SELFIE (debajo del botón DEBUG, siempre a mano; en PC, teclas F y S) traen un fan en cualquier momento,
 //   también en el juego normal, por el lado elegido en el panel.
-import { ENEMY_TYPES, PLAYER } from '../config.js';
+// - Zoom solo para mirar (las animaciones de lejos o un detalle de cerca): no cambia la cámara del juego.
+// - Cuadro VUELO (a la derecha, siempre visible): cuánto vuela al morir cada dibujo (distancia, altura y tiempo en
+//   el aire), en la muerte normal o la fuerte.
+import { ENEMY_TYPES, PLAYER, ENEMY } from '../config.js';
 import Enemy from '../entities/Enemy.js';
 
+// [clave, nombre, tipo (para el color)]; el zombie normal va separado por dibujo (VARIANTES)
 const TIPOS = [
-  ['normal', 'Normal'], ['runner', 'Corredor'], ['feint', 'Amagador'], ['guard', 'Guardia'],
+  ['zurbano', 'Z Urbano', 'normal'], ['zalto', 'Z Alto', 'normal'], ['runner', 'Corredor'], ['feint', 'Amagador'], ['guard', 'Policía'],
   ['thrower', 'Tirador'], ['jumper', 'Saltarín'], ['grabber', 'Agarrador'], ['tough', 'Duro'], ['brute', 'Bruto'],
 ];
 const EXTRA = [['pinza', 'Agarradores en pinza', 'grabber'], ['boss', 'Jefe', 'boss']];
+// botones que son un tipo con un dibujo fijo: [tipo, dibujo]
+const VARIANTES = { zurbano: ['normal', 'zombie2'], zalto: ['normal', 'zombie1'] };
+// vuelo al morir de cada dibujo (ENEMY.flyMul[dibujo][normal|fuerte] = { dist, alt, time }): se guarda en el
+// navegador (localStorage) para no perderlo al recargar; lo que quede bien se pasa a config.js
+const VUELO_DIBUJOS = [['zombie2', 'Z Urbano'], ['zombie1', 'Z Alto'], ['policia', 'Policía']];
+const VUELO_BARRAS = [['dist', 'Distancia', 0, 3], ['alt', 'Altura', 0, 4], ['time', 'Tiempo en el aire', 0.3, 3]];
+const VUELO_KEY = 'dbg-vuelo3';
 const NEXT_DELAY = 0.8;   // s entre que muere el último y entra el siguiente
 const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+
+// Cartel arriba de la cabeza de Duki con la animación que está haciendo (nombre, clave y cuadro), para ver qué golpes
+// salen. Si la animación es la de un golpe, dice también si es el uno o el dos del uno-dos, pesado o remate.
+const NOMBRES = {
+  idle: 'guardia', jab: 'jab', cross: 'directo', uno_dos: 'uno-dos', kick1: 'patada lateral', kick2: 'patada frontal',
+  upper1: 'uppercut agachado', uppercut2: 'uppercut parado', kickfin: 'giratoria de espalda', pina_baja: 'piña baja',
+  frontal_arriba: 'frontal hacia arriba', volado: 'volado', backfist: 'puño giratorio', patada_alta: 'patada alta',
+  lateral_larga: 'lateral larga', voladora: 'patada voladora', giratoria_aire: 'giratoria en el aire', flow: 'FLOW',
+  rodillazo: 'rodillazo', festejo: 'festejo', golpe_cara: 'golpe en la cara', golpe_cuerpo: 'golpe en el cuerpo', boom: 'carga',
+};
+function animLabel(gs) {
+  const p = gs?.player;
+  if (!p?.sprite?.anims) return;
+  if (!p.strike.__dbg) {
+    // anota cómo salió cada golpe (el uno-dos usa la misma animación para el uno y el dos)
+    const orig = p.strike.bind(p);
+    p.strike = (st, w) => {
+      const extra = st.second ? 'el dos' : st.split ? 'el uno' : st.heavy ? 'pesado' : st.slow ? 'remate lento' : st.finisher ? 'remate' : '';
+      p.dbgStrike = { key: st.key, extra };
+      return orig(st, w);
+    };
+    p.strike.__dbg = true;
+  }
+  if (!p.dbgText || !p.dbgText.scene) {
+    p.dbgText = gs.add.text(0, 0, '', {
+      fontFamily: 'system-ui, sans-serif', fontSize: '30px', fontStyle: 'bold', color: '#ffd166',
+      stroke: '#000000', strokeThickness: 6, align: 'center',
+    }).setOrigin(0.5, 1).setDepth(30);
+  }
+  const a = p.sprite.anims, key = a.currentAnim?.key ?? '-';
+  const st = p.dbgStrike?.key === key ? p.dbgStrike.extra : '';
+  const name = (NOMBRES[key] ?? key) + (st ? ` · ${st}` : '');
+  p.dbgText.setText(`${name}\n${key} ${a.currentFrame ? a.currentFrame.index - 1 : ''}${a.isPaused ? ' (quieto)' : ''}`);
+  p.dbgText.setPosition(p.sprite.x, p.sprite.y - 470);
+}
 
 export default function debugPanel(game) {
   const scene = () => game.scene.getScene('game');
@@ -47,6 +93,17 @@ export default function debugPanel(game) {
     #dbg .status b { color: #ffd166; }
     #dbg .big { width: 100%; justify-content: center; }
     #dbg input[type=range] { flex: 1; accent-color: #ffd166; min-width: 0; }
+    #dbg-vuelo { position: fixed; z-index: 20; right: max(8px, env(safe-area-inset-right, 0px)); top: 50%; transform: translateY(-50%);
+      width: min(210px, 34vw); max-height: calc(100% - 16px); overflow: auto; background: rgba(11,13,20,.88); color: #eee;
+      border: 1px solid #3a3657; border-radius: 10px; font: 12px system-ui, sans-serif; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+    #dbg-vuelo b.t { color: #ffd166; letter-spacing: .08em; }
+    #dbg-vuelo .row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+    #dbg-vuelo button { font: 600 12px system-ui, sans-serif; color: #eee; background: #1c1a2b; border: 1px solid #3a3657; border-radius: 6px; padding: 5px 6px; cursor: pointer; }
+    #dbg-vuelo button.on { background: #ffd166; color: #11121a; border-color: #ffd166; }
+    #dbg-vuelo .sel button { flex: 1; }
+    #dbg-vuelo .bn { flex-basis: 100%; color: #a49fc2; margin-bottom: -3px; }
+    #dbg-vuelo input[type=range] { flex: 1; accent-color: #ffd166; min-width: 0; }
+    #dbg-vuelo .v { width: 2.8em; text-align: right; color: #ffd166; font-weight: 700; }
   `;
   document.head.appendChild(css);
 
@@ -60,6 +117,8 @@ export default function debugPanel(game) {
     <div class="status" id="dbg-status"></div>
     <h3>Velocidad del juego: <span id="dbg-vel">1x</span></h3>
     <div class="row"><input id="dbg-speed" type="range" min="0.05" max="2" step="0.05" value="1" aria-label="Velocidad del juego"><button data-a="vel1">1x</button></div>
+    <h3>Zoom (solo para mirar): <span id="dbg-zoomv">1x</span></h3>
+    <div class="row"><input id="dbg-zoom" type="range" min="0.3" max="2.5" step="0.05" value="1" aria-label="Zoom para mirar"><button data-a="zoom1">1x</button></div>
     <h3>Lado</h3>
     <div class="row"><button data-lado="-1">← Izquierda</button><button data-lado="0" class="on">Al azar</button><button data-lado="1">Derecha →</button></div>
     <h3>Vienen de a uno (marcá los que quieras)</h3>
@@ -79,19 +138,32 @@ export default function debugPanel(game) {
   const quick = document.createElement('div');
   quick.id = 'dbg-quick';
   quick.innerHTML = '<button data-a="fan" title="Fan (tecla F)">FAN</button><button data-a="selfie" title="Fan de la selfie (tecla S)">SELFIE</button>';
-  document.body.append(btn, panel, quick);
+  // Cuadro VUELO, siempre a la vista (a la derecha): dibujo, muerte normal o fuerte y sus tres barras
+  const vbox = document.createElement('div');
+  vbox.id = 'dbg-vuelo';
+  vbox.innerHTML = `
+    <b class="t">VUELO AL MORIR</b>
+    <div class="row sel">${VUELO_DIBUJOS.map(([k, n]) => `<button data-look="${k}">${n}</button>`).join('')}</div>
+    <div class="row sel"><button data-kind="normal">Muerte normal</button><button data-kind="fuerte" title="Remate, pesado o poder">Muerte fuerte</button></div>
+    ${VUELO_BARRAS.map(([k, n, lo, hi]) => `<div class="row"><span class="bn">${n}</span><input data-bar="${k}" type="range" min="${lo}" max="${hi}" step="0.05" value="1" aria-label="${n}"><span class="v" data-bv="${k}">1x</span><button data-reset="${k}">1x</button></div>`).join('')}
+    <button data-reset="todo">Todo de este a 1x</button>`;
+  document.body.append(btn, panel, quick, vbox);
   const $ = (sel) => panel.querySelector(sel);
 
   // que los toques sobre el panel no lleguen al juego
-  for (const el of [btn, panel, quick]) for (const ev of ['pointerdown', 'pointerup', 'touchstart']) el.addEventListener(ev, (e) => e.stopPropagation());
+  for (const el of [btn, panel, quick, vbox]) for (const ev of ['pointerdown', 'pointerup', 'touchstart']) el.addEventListener(ev, (e) => e.stopPropagation());
 
   const side = () => (lado || (Math.random() < 0.5 ? -1 : 1));
   const playing = () => scene()?.mode === 'playing';
 
   // Aparece un enemigo sin el límite por lado del juego; 'offset' lo corre hacia afuera (para los que entran juntos)
   function spawn(key, s = side(), offset = 0) {
-    const gs = scene();
-    const e = new Enemy(gs, s, key, ENEMY_TYPES[key], gs.mods());
+    const gs = scene(), [type, look] = VARIANTES[key] ?? [key];
+    // con dibujo fijo (Z Urbano, Z Alto): el juego elige el dibujo con nextLook
+    const nextLook = gs.nextLook;
+    if (look) gs.nextLook = (k, looks) => (looks.includes(look) ? look : nextLook.call(gs, k, looks));
+    let e;
+    try { e = new Enemy(gs, s, type, ENEMY_TYPES[type], gs.mods()); } finally { gs.nextLook = nextLook; }
     e.root.x += s * offset;
     gs.enemies.push(e);
     return e;
@@ -104,7 +176,8 @@ export default function debugPanel(game) {
   }
   // ¿hay uno vivo de este tipo marcado?
   const vivo = (key) => scene().enemies.some((e) => e.alive &&
-    (key === 'boss' ? e.type.boss : key === 'pinza' ? e.type.grab : e.typeKey === key));
+    (key === 'boss' ? e.type.boss : key === 'pinza' ? e.type.grab
+      : VARIANTES[key] ? e.typeKey === VARIANTES[key][0] && e.look === VARIANTES[key][1] : e.typeKey === key));
 
   // Reemplaza la aparición del juego: nada, uno de cada tipo marcado, o la normal
   function spawner(dt) {
@@ -143,6 +216,56 @@ export default function debugPanel(game) {
   };
   $('#dbg-speed').addEventListener('input', (e) => setSpeed(e.target.value));
 
+  // Zoom solo para mirar: GameScene lo multiplica al zoom de siempre (viewZoom), sin cambiar el juego
+  const setZoom = (v) => {
+    const z = Math.round(Math.max(0.3, Math.min(2.5, +v)) * 100) / 100, gs = scene();
+    if (gs) gs.viewZoom = z;
+    $('#dbg-zoom').value = z;
+    $('#dbg-zoomv').textContent = z.toString().replace('.', ',') + 'x';
+  };
+  $('#dbg-zoom').addEventListener('input', (e) => setZoom(e.target.value));
+
+  // Vuelo al morir: cambia ENEMY.flyMul en vivo (vale para el próximo que muera)
+  const vuelo = {};
+  const fresh = () => ({ dist: 1, alt: 1, time: 1 });
+  for (const [look] of VUELO_DIBUJOS) vuelo[look] = { normal: { ...fresh(), ...ENEMY.flyMul?.[look]?.normal }, fuerte: { ...fresh(), ...ENEMY.flyMul?.[look]?.fuerte } };
+  // lo guardado vale solo mientras config.js no cambie (si se pasaron valores nuevos a config.js, mandan esos)
+  const baseVuelo = JSON.stringify(vuelo);
+  try {
+    const saved = JSON.parse(localStorage.getItem(VUELO_KEY) || '{}');
+    if (saved.base === baseVuelo) {
+      for (const [look, m] of Object.entries(saved.vals ?? {})) {
+        for (const kind of ['normal', 'fuerte']) if (vuelo[look] && m?.[kind]) Object.assign(vuelo[look][kind], m[kind]);
+      }
+    }
+  } catch { /* nada guardado */ }
+  ENEMY.flyMul = vuelo;
+  const saveVuelo = () => localStorage.setItem(VUELO_KEY, JSON.stringify({ base: baseVuelo, vals: vuelo }));
+  let vLook = VUELO_DIBUJOS[0][0], vKind = 'normal';
+  const vq = (sel) => vbox.querySelector(sel);
+  const fmt = (n) => n.toString().replace('.', ',') + 'x';
+  const showVuelo = () => {
+    vbox.querySelectorAll('[data-look]').forEach((b) => b.classList.toggle('on', b.dataset.look === vLook));
+    vbox.querySelectorAll('[data-kind]').forEach((b) => b.classList.toggle('on', b.dataset.kind === vKind));
+    for (const [k] of VUELO_BARRAS) { const n = vuelo[vLook][vKind][k]; vq(`[data-bar="${k}"]`).value = n; vq(`[data-bv="${k}"]`).textContent = fmt(n); }
+  };
+  const setBar = (k, v) => {
+    const [, , lo, hi] = VUELO_BARRAS.find((b) => b[0] === k);
+    vuelo[vLook][vKind][k] = Math.round(Math.max(lo, Math.min(hi, +v)) * 100) / 100;
+    saveVuelo();
+    showVuelo();
+  };
+  vbox.querySelectorAll('[data-bar]').forEach((el) => el.addEventListener('input', (e) => setBar(el.dataset.bar, e.target.value)));
+  vbox.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.look) vLook = b.dataset.look;
+    else if (b.dataset.kind) vKind = b.dataset.kind;
+    else if (b.dataset.reset === 'todo') { for (const [k] of VUELO_BARRAS) vuelo[vLook][vKind][k] = 1; saveVuelo(); }
+    else if (b.dataset.reset) return setBar(b.dataset.reset, 1);
+    showVuelo();
+  });
+  showVuelo();
+
   // respeta que no haya dos fans iguales a la vez: si el único dibujo ya está en pantalla, no viene nadie
   const fan = (selfie) => { const gs = scene(); if (gs?.mode === 'playing') gs.addFan(side(), false, selfie); };
   quick.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b) fan(b.dataset.a === 'selfie'); });
@@ -172,6 +295,7 @@ export default function debugPanel(game) {
     } else switch (b.dataset.a) {
       case 'cerrar': panel.hidden = true; btn.hidden = false; quick.hidden = false; break;
       case 'vel1': setSpeed(1); break;
+      case 'zoom1': setZoom(1); break;
       case 'todos': {
         if (!playing()) break;
         // uno de cada, alternando lados y escalonados para que no entren encimados
@@ -200,6 +324,7 @@ export default function debugPanel(game) {
     hook();
     const gs = scene();
     if (god && gs?.mode === 'playing' && gs.lives < PLAYER.lives) { gs.lives = PLAYER.lives; gs.emitHud(); }
+    animLabel(gs);
   });
   setInterval(() => { if (!panel.hidden) status(); }, 500);
   game.events.on('mode', () => { hook(); for (const k in waits) waits[k] = NEXT_DELAY; status(); });

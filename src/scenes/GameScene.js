@@ -9,6 +9,7 @@ import { createBackground } from '../systems/Background.js';
 import Player from '../entities/Player.js';
 import Enemy from '../entities/Enemy.js';
 import { Bystander, Bottle } from '../entities/Props.js';
+import Debris from '../entities/Debris.js';
 
 // Color de un efecto: uno solo o una lista (cada pieza elige uno al azar)
 const pickTint = (t) => (Array.isArray(t) ? Phaser.Utils.Array.GetRandom(t) : t);
@@ -152,6 +153,9 @@ export default class GameScene extends Phaser.Scene {
     return o;
   }
 
+  // algo que se le cae a un enemigo al salir volando (Enemy.dropItem)
+  addDebris(...a) { (this.debris ??= []).push(new Debris(this, ...a)); }
+
   clearFx() {
     for (const tw of this.particleTweens ?? []) tw.stop();
     this.particleTweens = [];
@@ -166,6 +170,7 @@ export default class GameScene extends Phaser.Scene {
     this.enemies = [];
     for (const p of this.props) p.remove();
     this.props = [];
+    this.debris = [];   // (sus imágenes las saca clearFx)
     this.stumbleUntil = 0;
     this.whiffTimes = [];
     this.grab = null;
@@ -336,7 +341,9 @@ export default class GameScene extends Phaser.Scene {
     this.chainLast = t;
     // El primero de cada tipo en una cadena nueva también alterna entre cadenas (si no, con zombies de dos golpes
     // salía siempre jab y directo, o siempre la misma patada: cada cadena arrancaba igual)
-    if (this.chainIdx === 0) this.chainTypes = new Set();
+    if (this.chainIdx === 0) { this.chainTypes = new Set(); this.heavyDue = false; }
+    // (si sale el dos del uno-dos, la rueda no avanza: el dos es la segunda mitad del uno, no una variante nueva)
+    const altBefore = { alt: this.alt[type], first: this.firstAlt[type], had: this.chainTypes.has(type) };
     const nVar = CHAINS[type].length;
     if (!this.chainTypes.has(type)) { this.chainTypes.add(type); this.alt[type] = this.firstAlt[type] = (this.firstAlt[type] + 1) % nVar; }
     else this.alt[type] = (this.alt[type] + 1) % nVar;
@@ -359,7 +366,12 @@ export default class GameScene extends Phaser.Scene {
       const u = STRIKES.uno_dos;
       const second = { ...u, second: true, split: false, hits: 1, holdFrame: null, startFrame: ot.frame,
         contactFrame: u.contactFrame2, reach: u.reach2 ?? u.reach, knockback: u.knockback2 ?? u.knockback };
-      if (reaches(second)) strike = second;
+      if (reaches(second)) {
+        strike = second;
+        this.alt[type] = altBefore.alt;
+        this.firstAlt[type] = altBefore.first;
+        if (!altBefore.had) this.chainTypes.delete(type);
+      }
     }
 
     // Pesado o remate: uno al azar entre los que llegan (los nuevos tienen alcances distintos).
@@ -396,9 +408,20 @@ export default class GameScene extends Phaser.Scene {
       const gap = t - this.lastSlowAt;
       const slow = lastOfWave || gap >= COMBO.slowMaxGap || (gap >= COMBO.slowMinGap && Math.random() < COMBO.slowChance);
       strike = slow ? { ...pick(true), slow: true } : fast(pick(true));
-    } else if (!air && (this.chainIdx + 1) % HEAVY.every === 0) {
-      // Golpe pesado de la cadena: uppercut o giratoria sin cámara lenta, aunque no mate
-      strike = fast(pick(false), { finisher: false, heavy: true, damage: HEAVY.damage[type] });
+      this.heavyDue = false;
+    } else if (!air && ((this.chainIdx + 1) % HEAVY.every === 0 || this.heavyDue)) {
+      // Golpe pesado de la cadena: uppercut o giratoria sin cámara lenta, aunque no mate. Si le toca al dos del
+      // uno-dos, sale el dos y el pesado queda para el toque siguiente (no cortar el uno-dos a la mitad)
+      if (strike.second) this.heavyDue = true;
+      else {
+        this.heavyDue = false;
+        strike = fast(pick(false), { finisher: false, heavy: true, damage: HEAVY.damage[type] });
+        // el pesado no gasta el turno de la rueda: si no, con jab, directo, uno y dos el pesado caía siempre donde
+        // tocaba el jab y no salía nunca más
+        this.alt[type] = altBefore.alt;
+        this.firstAlt[type] = altBefore.first;
+        if (!altBefore.had) this.chainTypes.delete(type);
+      }
     }
 
     let windup = strike.slow ? strike.contactFrame / (24 * strike.speed) : strike.contactTime;
@@ -471,7 +494,7 @@ export default class GameScene extends Phaser.Scene {
   // en los planos cerrados encuadra más arriba (pecho y cara). Inclinación al azar.
   startSlowCam(side) {
     const C = CAMERA;
-    const n = this.enemies.filter((e) => e.alive && e.dist() < W / 2 / this.cameras.main.zoom).length;
+    const n = this.enemies.filter((e) => e.alive && e.dist() < W / 2 / (this.cameras.main.zoom / (this.viewZoom ?? 1))).length;
     const crowd = Phaser.Math.Clamp((n - 1) / (C.slowZoomCrowd - 1), 0, 1);
     let z = 0;
     for (let i = 0; i < 6; i++) {
@@ -509,6 +532,7 @@ export default class GameScene extends Phaser.Scene {
     this.introStart = this.now();
     this.baseZoom = CAMERA.introZoom;
     this.setMode('intro');
+    this.dust?.start(CAMERA.introTime);   // cada partida arranca con la neblina, el hueco sobre Duki
     sound.startMusic();
     sound.setMusicState('normal');
   }
@@ -686,7 +710,10 @@ export default class GameScene extends Phaser.Scene {
     if (big) this.cameras.main.shake(strike.slow ? 220 : 160, strike.heavy ? 0.007 : 0.01);
     else if (heavy) this.cameras.main.shake(90, 0.004);
     // FINISH! solo con la cámara lenta (franjas de cine); el remate a velocidad normal no lo muestra
-    if (strike.finisher && strike.slow) this.announce(victims.length > 1 ? 'FINISH x' + victims.length + '!' : 'FINISH!', 64);
+    // después de un remate que mata, la cámara se tira un poco para atrás para verlos volar (CAMERA.pullBack): el de
+    // velocidad normal enseguida; el de cámara lenta, cuando termina (updateCamera)
+    if (strike.finisher && !strike.power && victims.some((v) => !v.alive)) this.pullPending = { side: target.side, slow: !!strike.slow };
+    if (strike.finisher && strike.slow) this.announce(victims.length > 1 ? 'FINISH x' + victims.length + '!' : 'FINISH!', POPUP.play.finish, POPUP.play.color, this.overHead);
     if (second && target.alive) {
       target.locked = true;
       const wait = (strike.contactFrame2 - strike.contactFrame) / (ANIM_FPS * strike.recoverSpeed);
@@ -960,7 +987,8 @@ export default class GameScene extends Phaser.Scene {
     this.bump('perfects');
     sound.perfect();
     this.freezeUntil = this.now() + CAMERA.hitstop * 2.5;
-    this.popup(target.x, FLOOR_Y - 560, 'CRITICAL!', '#9cff57', 48);
+    const head = this.overHead();
+    this.popup(head.x, head.y, 'CRITICAL!', POPUP.play.color, POPUP.play.critical, true);
     this.fx(target.x - target.side * 40, FLOOR_Y - 280 * target.type.scale, 'destello_amarillo', { scale: 0.38, grow: 1.3, dur: 420, spin: true, turn: Math.PI });
   }
 
@@ -1705,10 +1733,11 @@ export default class GameScene extends Phaser.Scene {
       this.bufferedSide = null;
       if (this.mode === 'playing') this.onInput(side);
     }
-    // uno-dos partido: si no llegó el segundo toque a tiempo, de la pausa entre las dos piñas vuelve a la guardia
+    // uno-dos partido: si no llegó el segundo toque a tiempo, de la pausa entre las dos piñas vuelve a la guardia con
+    // la vuelta del jab (STRIKES.uno_dos.release)
     if (this.oneTwo && t >= this.oneTwo.until) this.oneTwo = null;
     const pa = this.player.sprite.anims;
-    if (!this.oneTwo && this.mode === 'playing' && pa.currentAnim?.key === STRIKES.uno_dos.key && pa.isPaused) this.player.idle();
+    if (!this.oneTwo && this.mode === 'playing' && pa.currentAnim?.key === STRIKES.uno_dos.key && pa.isPaused) this.player.release(STRIKES.uno_dos.release);
     // el jab llegó a la botella: rebota
     if (this.bottleHit && t >= this.bottleHit.at) {
       const b = this.bottleHit.bottle;
@@ -1769,19 +1798,17 @@ export default class GameScene extends Phaser.Scene {
       // Mientras te agarran, los demás no pegan
       // (mientras te agarran, festejás o perdiste, nadie arranca a pegar)
       row.forEach((e, i) => {
-        // el que viene corriendo y alcanza al de adelante sigue caminando detrás (lo atravesaba y se veían encimados)
-        // y el que camina detrás de otro que avanza no se le mete encima: frena a ENEMY.spacing de él (no detrás del
-        // tirador, que se queda lejos tirando, ni del que está en el aire)
-        const prev = row[i - 1];
-        if (i > 0 && e.running && e.dist() - prev.dist() < ENEMY.spacing * 1.5) e.calm = true;
-        let stop = ENEMY.contactDist + i * ENEMY.spacing;
-        if (i > 0 && !e.running && prev.state === 'approach' && !(prev.bottles > 0) && !prev.airborne) {
-          stop = Math.max(stop, prev.dist() + ENEMY.spacing - (e.contact() - ENEMY.contactDist));
-        }
+        // Cada uno se acerca a su velocidad; solo hacen fila donde frenan. Antes el que caminaba detrás de otro que
+        // avanzaba frenaba a ENEMY.spacing de él, y el que venía corriendo y lo alcanzaba pasaba a caminar: esperaban
+        // a los que iban en camino y caminaban lento, trabados (sacados a pedido del usuario; pueden verse encimados)
+        const stop = ENEMY.contactDist + i * ENEMY.spacing;
         e.update(worldDt, stop, i === 0 && !this.grab && this.mode !== 'over' && t >= this.festejoUntil, frozen);
       });
     }
     for (const p of this.props) if (!frozen || p.painHold) p.update(worldDt);
+    // lo que se les cae al salir volando (el palo del policía)
+    this.debris = (this.debris ?? []).filter((d) => !d.gone);
+    if (!frozen) for (const d of this.debris) d.update(worldDt);
     // Las barritas de vida de los enemigos se esconden (fundido, como la interfaz) en cámara lenta (remate o poder)
     // y cuando todo se frena al perder
     const pipsOut = slow || !!this.powerCam || this.mode === 'over';
@@ -1805,6 +1832,23 @@ export default class GameScene extends Phaser.Scene {
     const slowCam = slow || this.finisherActive;
     // festejo: se acerca a Duki mientras festeja (festOn) y vuelve en WAVE.zoomOut (festBack)
     const fc = this.festCam, festOn = !!fc && t < fc.until && !slowCam, festBack = !!fc && t < fc.until + WAVE.zoomOut;
+    // Después del remate: se aleja un poco (pullBack.zoom) y vuelve, corrida hacia donde salen volando. No con el
+    // festejo (tiene su cámara), el FLOW (ya se aleja) ni al perder
+    const PB = CAMERA.pullBack;
+    if (this.pullPending && (!this.pullPending.slow || !slowCam)) {
+      if (PB?.enabled && !fc && !this.powerCam && this.mode === 'playing') this.pullCam = { start: t, side: this.pullPending.side };
+      this.pullPending = null;
+    }
+    let pull = 0;
+    if (this.pullCam) {
+      const k = Math.max(0, t - this.pullCam.start), E = Phaser.Math.Easing;
+      if (fc || this.powerCam || this.mode !== 'playing' || (slowCam && k > 0)) pull = 0, this.pullCam = null;
+      else if (k < PB.in) pull = E.Cubic.Out(k / PB.in);
+      else if (k < PB.in + PB.hold) pull = 1;
+      else if (k < PB.in + PB.hold + PB.back) pull = 1 - E.Sine.InOut((k - PB.in - PB.hold) / PB.back);
+      else this.pullCam = null;
+    }
+    this.pullK = pull;
     const shiftTarget = slowCam ? this.slowSide * CAMERA.slowShift : festOn ? 0 : this.camSide * CAMERA.shift;
     this.camX += (shiftTarget - this.camX) * (slowCam ? 1 - Math.pow(1 - 0.15, dt * 60) : lerp);
 
@@ -1836,7 +1880,8 @@ export default class GameScene extends Phaser.Scene {
       const amp = Phaser.Math.Linear(a0, a1, p) / this.baseZoom;
       kiX = (Math.random() * 2 - 1) * amp; kiY = (Math.random() * 2 - 1) * amp;
     }
-    const zoom = this.baseZoom + this.camPunch + this.camHurt;
+    // viewZoom: zoom solo para mirar (la barra del panel de debug), encima del de siempre; no cambia nada del juego
+    const zoom = Phaser.Math.Linear(this.baseZoom + this.camPunch + this.camHurt, PB?.zoom ?? 1, this.pullK) * (this.viewZoom ?? 1);
 
     cam.setZoom(zoom);
     // Inclinación dramática durante la cámara lenta
@@ -1850,7 +1895,8 @@ export default class GameScene extends Phaser.Scene {
     this.camKick = (this.camKick || 0) * Math.pow(CAMERA.kickDecay, dt * 60);
     // sigue a Duki con un poco de retraso (TRAVEL): se adelanta un poco en pantalla con el golpe y la cámara lo alcanza
     this.camTrack = (this.camTrack ?? 0) + ((PLAYER_X - W / 2) - (this.camTrack ?? 0)) * (1 - Math.pow(1 - TRAVEL.camLerp, dt * 60));
-    cam.scrollX = this.camTrack + this.camX + fl.x * wave(0.43, 1.07, 0) - this.camKick + kiX;
+    const pullX = this.pullK ? this.pullCam.side * PB.shift * this.pullK : 0;
+    cam.scrollX = this.camTrack + this.camX + fl.x * wave(0.43, 1.07, 0) - this.camKick + kiX + pullX;
     // Mantiene fija la altura del pecho al hacer zoom, así los pies no se van de cuadro. En cámara lenta
     // (más zoom y franjas de cine) centra a Duki en la pantalla para que entre entero entre las franjas.
     // En el festejo también, con Duki entero.
@@ -1886,16 +1932,19 @@ export default class GameScene extends Phaser.Scene {
   // Cartel que sale al pegar (¡REMATE!, puntos...): los textos en blanco y los números en amarillo (POPUP en config.js;
   // el color que se pasa ya no se usa). Aparece con un saltito, sube despacio, se queda legible y recién al final se va
   // Cartel de la jugada (¡REMATE!, ¡PODER!...): lo muestra UIScene arriba al centro, fuera del zoom de la cámara
-  announce(text, size) { this.game.events.emit('announce', text, size); }
+  announce(text, size, color, at) { this.game.events.emit('announce', text, size, color, at); }
 
-  popup(x, y, text, color, size) {
+  // arriba de la cabeza de Duki (en el mundo; sube con él si salta): ahí salen FINISH! y CRITICAL!
+  overHead = () => ({ x: this.player.sprite.x, y: FLOOR_Y - POPUP.headY - (this.player.lift ?? 0) });
+
+  popup(x, y, text, color, size, useColor = false) {   // color: solo con useColor (si no, blanco o amarillo)
     // en cámara lenta solo queda el cartel de la jugada (FINISH!...): los demás no salen
     if (this.now() < this.slowUntil || this.powerCam) return;
     const num = /^[+\-]?\d/.test(text);
     // si quedaría arriba de lo que muestra la cámara (zoom de la cámara lenta), se baja hasta que entre
     const view = this.cameras.main.worldView;
     if (view.height > 0) y = Math.max(y, view.y + size * 0.9);
-    const tx = this.fxObj(this.add.text(x, y, text, textStyle(size, num ? POPUP.number : POPUP.text, 8, { font: num ? 'chico' : 'cartel' }))).setOrigin(0.5).setDepth(15).setScale(0.6);
+    const tx = this.fxObj(this.add.text(x, y, text, textStyle(size, useColor ? color : num ? POPUP.number : POPUP.text, 8, { font: num ? 'chico' : 'cartel' }))).setOrigin(0.5).setDepth(15).setScale(0.6);
     this.tweens.add({ targets: tx, scale: 1, duration: 160, ease: 'Back.out' });
     this.tweens.add({ targets: tx, y: y - POPUP.rise, duration: POPUP.time * 1000, ease: 'Sine.out' });
     this.tweens.add({ targets: tx, alpha: 0, delay: (POPUP.time - POPUP.fade) * 1000, duration: POPUP.fade * 1000, onComplete: () => tx.destroy() });

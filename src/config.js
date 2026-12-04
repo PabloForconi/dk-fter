@@ -85,6 +85,10 @@ export const DUST = {
   first: [10, 20], every: [25, 50], time: [15, 30], speed: [60, 110], fade: 4,
   trial: [], trialGap: 3,   // prueba: las primeras ráfagas a estas velocidades (x la normal), para comparar
   hide: 0.5,                // al disparar el FLOW se va en estos s (la próxima, con la espera de siempre)
+  // el dibujo es denso a los lados y tiene un hueco en el medio (columnas ~1200-1850 de polvo.webp, la menos densa
+  // ~1650): cada neblina arranca con el hueco sobre Duki en el momento gapAt del fundido de entrada (1 = cuando ya
+  // apareció del todo) y después corre como siempre (pedido del usuario). null: posición al azar, como antes
+  gapX: 1650, gapAt: 1,
 };
 
 // Textos: Bangers (va incluida en el juego, BootScene la carga antes de crear cualquier texto)
@@ -202,9 +206,11 @@ export const STRIKES = {
   // uno-dos con paso: jab y directo en una animación, dos impactos (contactFrame y contactFrame2, medidos al cargar)
   // uno-dos: un toque, un golpe (split): el primer toque tira el jab y Duki se queda en el cuadro holdFrame (entre las
   // dos piñas) holdWait s; si tocás de nuevo hacia el mismo enemigo sale el directo desde ahí (el segundo impacto), si no
-  // vuelve a la guardia. Antes un toque tiraba las dos piñas y se sentía raro
+  // vuelve a la guardia con la vuelta del jab (release: esa animación desde ese cuadro, con el brazo todavía estirado).
+  // Antes un toque tiraba las dos piñas y se sentía raro. Espera en el 8 (el brazo del jab estirado, la postura normal):
+  // en el 9 ya se inclina y da el paso del directo, y quedarse 0,4 s ahí era una pose rara (pedido del usuario)
   uno_dos:        { key: 'uno_dos',        type: 'punch', contactTime: 0.08, recoverSpeed: 1.3, damage: 1, knockback: 30, hits: 2, knockback2: 80,
-                    split: true, holdFrame: 9, holdWait: 0.4 },
+                    split: true, holdFrame: 8, holdWait: 0.25, release: { key: 'jab', from: 6, speed: 1.3 } },
   pina_baja:      { key: 'pina_baja',      type: 'punch', contactTime: 0.1,  recoverSpeed: 1.5, damage: 1, knockback: 70, step: 210 },   // se tira adelante: paso largo (al de la guardia lo empujan sus bloqueos)
   frontal_arriba: { key: 'frontal_arriba', type: 'kick',  contactTime: 0.16, recoverSpeed: 1.1, damage: 2, knockback: 100 },   // más lenta: que se vea la patada (el saltarín queda enganchado en el aire mientras)
   volado:         { key: 'volado',         type: 'punch', finisher: true, commit: true, speed: 1.3, damage: 99, knockback: 300 },
@@ -224,7 +230,8 @@ export const STRIKES = {
   rodillazo:      { key: 'rodillazo',      type: 'kick',  contactTime: 0.28, recoverSpeed: 1.2, damage: 2, knockback: 220 },
 };
 export const CHAINS = {
-  punch: ['jab', 'cross'],
+  // piñas: jab, directo y el uno-dos (dos toques: el uno y el dos) en rueda (pedido del usuario)
+  punch: ['jab', 'cross', 'uno_dos'],
   kick: ['kick1', 'kick2'],
 };
 export const FINISHERS = {      // golpe pesado (cada HEAVY.every) y remate: uno al azar entre los que llegan al enemigo
@@ -342,6 +349,26 @@ export const ENEMY = {
   spacing: 170,          // separación entre enemigos que hacen fila del mismo lado (a 100 se veían encimados)
   // al morir salen despedidos base + knockback * perKnock px (antes 520 + 2x: volaban muy lejos); con la botella, 'bottle'
   deathFly: { base: 360, perKnock: 1.4, bottle: 140 },   // (v0.24.1: 260 + 1,1x, quedó corto)
+  // vuelo al morir por dibujo, para la muerte normal (golpes comunes, botella) y la fuerte (remate, pesado o poder):
+  // distancia, altura (lo que sube además de la animación) y tiempo en el aire, x estos números. Se ajusta en pantalla
+  // con ?debug (el cuadro VUELO de la derecha); lo que quede bien se pasa acá
+  flyMul: {
+    zombie1: { normal: { dist: 0.75, alt: 0.7, time: 1 }, fuerte: { dist: 0.85, alt: 1, time: 1 } },   // del usuario
+    zombie2: { normal: { dist: 0.9, alt: 0.6, time: 1 }, fuerte: { dist: 0.75, alt: 1, time: 1 } },   // del usuario
+    policia: { normal: { dist: 0.5, alt: 1, time: 1 }, fuerte: { dist: 0.75, alt: 1, time: 1 } },   // del usuario
+  },
+  // al salir volando se desvanecen (true) o se ven enteros hasta el final (false: pedido del usuario, para ver la
+  // animación y decidir cómo caen); sin desvanecer quedan deathLinger s donde terminaron y se van en deathOut s
+  deathFade: false, deathLinger: 1.2, deathOut: 0.2,
+  // los que tienen dibujo empiezan a desvanecerse deathFadeFrames cuadros antes del último de la caída (fly.landFrame,
+  // donde se quedan tirados) y en ese cuadro ya no se ven (pedido del usuario). null: como dice deathFade
+  deathFadeFrames: 5,
+  // lo que se le cae al salir volando (el palo del policía, ENEMY_SPRITES[..].drop; entities/Debris.js): sale para
+  // atrás (back px/s, con el poder powerBack) y para arriba (up) girando (spin °/s), cae con gravity, rebota en el piso
+  // perdiendo bounce de la velocidad (y friction de la de costado) hasta que va a menos de restSpeed y queda tirado
+  // (frena con slide). Se va a los fadeStay s de quedar tirado (deathLinger s sin deathFade ni deathFadeFrames)
+  drop: { back: [180, 380], powerBack: [600, 1000], up: [650, 950], spin: [500, 950], gravity: 2600, bounce: 0.35,
+    friction: 0.6, restSpeed: 140, slide: 5, depth: 11.1, fadeStay: 0.4 },
   recoilDist: 90,        // cuánto retroceden después de pegar
   recoverTime: 0.22,     // pausa después de pegar antes de volver a avanzar
   hurtTime: 0.16,        // aturdimiento al recibir un golpe
@@ -438,6 +465,11 @@ export const SHADOWS = {
   fanX: -3,                 // centro de la sombra del fan (px desde el pivote, hacia donde mira)
   y: -7,                    // centro de las sombras: un poco arriba de la línea del piso (medido por el usuario)
   enemy: [190, 36, 0.65],   // por type.scale (los zombies con arte traen su ancho y alto en ENEMY_SPRITES: shadow)
+  // los enemigos con arte al salir volando (Enemy.flyShadow): la sombra se ensancha 'grow' x lo que el cuerpo ocupa de
+  // más que parado (acostado mide mucho más) y a la vez se afina: alto x (ancho parado / ancho)^thin, nunca menos de
+  // minH px (pedido del usuario: ensanchada y del mismo alto quedaba enorme). Va al centro del cuerpo a 'follow' (1/s)
+  // y en el aire se achica y aclara (a airHeight px llegaría a nada, nunca menos de airMin)
+  fly: { grow: 0.8, thin: 0.6, minH: 14, follow: 10, airHeight: 450, airMin: 0.35 },
   follow: 8,                // los zombies con arte: la sombra va hacia los pies de la animación (spr.feet) a este ritmo (1/s)
 };
 
@@ -446,6 +478,15 @@ export const SHADOWS = {
 // Los de la jugada (¡REMATE!, ¡PODER!, ¡AGARRE!...) van en la pantalla (UIScene), arriba al centro a announceY del alto:
 // en el juego, el zoom de la cámara lenta los cortaba
 export const POPUP = { text: '#ffffff', number: '#ffd400', time: 1.4, fade: 0.45, rise: 90, announceY: 0.3,
+  // CRITICAL! y FINISH!: apenas más grandes que los puntos y en rojo (pedido del usuario; antes 48 y 64, en blanco).
+  // FINISH! va en px de pantalla y CRITICAL! en el mundo (con el zoom de la cámara): por eso tamaños distintos
+  play: { color: '#ff2a2a', critical: 32, finish: 37 },
+  // los dos salen arriba de la cabeza de Duki (centro del texto a headY px del piso; FINISH! la sigue aunque la cámara
+  // se mueva; antes FINISH! iba arriba al centro de la pantalla y en los planos cerrados le quedaba en la cara)
+  headY: 470,
+  // COMBO xN: al cortarse el combo, el último número se queda comboHold s y se desvanece en comboFade s (antes
+  // desaparecía de golpe y no se llegaba a leer)
+  comboHold: 0.5, comboFade: 0.9,
   hudOut: 0.15, hudIn: 0.45 };   // en cámara lenta la interfaz se esconde en hudOut s y vuelve en hudIn s
 
 export const BYSTANDER = {
@@ -638,7 +679,9 @@ export const ENEMY_SPRITES = {
     // Al morir: en el video sale volando y nunca cae (desde el cuadro 10 queda acostado 140-185 px sobre el piso).
     // En el juego la caída termina en landFrame, con el cuerpo bajado 'ground' px para que quede tirado en el
     // piso; ahí la animación se queda quieta y se desvanece
-    fly: { landFrame: 19, ground: 145 },
+    // como el urbano: al caer se va acostando hasta landAngle (en el cuadro 19 queda medio sentado, con la cabeza alta),
+    // girando alrededor del centro del dibujo y bajando landDrop px del cuadro para que siga apoyado
+    fly: { landFrame: 19, ground: 145, landAngle: -30, landCenter: [410, 984], landDrop: 45 },
   },
   // Zombie urbano (material/Zombies/urbano_01, tools/nombres/zombie2.json). Más bajo que el alto (escala 0.675 del
   // video) y con un zarpazo más corto (llega a 251 px): pega desde más cerca. Valores de `node tools/calibrar.mjs
@@ -675,7 +718,10 @@ export const ENEMY_SPRITES = {
       },
     },
     hurtSpeed: 1.3,
-    fly: { landFrame: 13, ground: 107 },
+    // landAngle: al caer se va acostando hasta quedar con esta inclinación (grados; en el cuadro landFrame del video
+    // queda torcido, con la cabeza alta y los pies abajo: pedido del usuario), girando alrededor de landCenter (px del
+    // cuadro: el centro del dibujo) y bajando landDrop px del cuadro (rotado, lo más bajo del dibujo sube 50 px)
+    fly: { landFrame: 13, ground: 107, landAngle: -22, landCenter: [385, 1036], landDrop: 50 },
   },
 
   // Zombie policía (material/Zombies/policia, tools/nombres/policia.json): el arte del que se cubre (guard). Escala
@@ -719,7 +765,12 @@ export const ENEMY_SPRITES = {
     },
     hurtSpeed: 1.3,
     blockSpeed: 1.6,    // se cubre rápido (10 cuadros: ~0,26 s)
-    fly: { landFrame: 18, ground: 85 },
+    // el 18 tiene una pierna colgando: cae en el 33 (ya acostado) y se lo va rotando hasta apoyar la espalda, piernas arriba
+    fly: { landFrame: 33, ground: 170, landAngle: -16, landCenter: [409, 976], landDrop: 13 },
+    // el palo: desde el cuadro 16 de salir volando ya no está en la mano (tools/palo.mjs lo saca de los cuadros y
+    // recorta el sprite policia_palo del cuadro 27, donde se ve entero) y el juego lo tira aparte (entities/Debris.js)
+    // desde donde estaba: center (px del cuadro) y angle (grados, a lo largo del palo), medidos por tools/palo.mjs
+    drop: { key: 'policia_palo', file: 'assets/policia_palo.webp', frame: 16, center: [481, 823], angle: -102 },
   },
 };
 
@@ -846,6 +897,10 @@ export const CAMERA = {
   slowLiftFollow: 0.8,    // en cámara lenta el encuadre sube con Duki cuando salta (patada voladora: ~236 px), esta parte
   slowLerp: 0.85,
   // Poder: se acerca durante la patada lenta, al impacto se aleja más que lo normal y vuelve
+  // Después de un remate que mata (en cámara lenta, cuando termina; a velocidad normal, enseguida) la cámara se tira
+  // un poco para atrás para verlos volar y vuelve: llega a 'zoom' (absoluto; el FLOW llega a 0,86 sin que se vea el
+  // borde del fondo) en 'in' s, se queda 'hold' s y vuelve en 'back' s, corrida 'shift' px hacia donde salen volando
+  pullBack: { enabled: true, zoom: 0.95, in: 0.4, hold: 0.45, back: 0.9, shift: 110 },
   powerZoomIn: 0.38,      // extra sobre baseZoom mientras carga
   powerZoomOut: 0.86,     // zoom (absoluto) al alejarse en el impacto
   powerOutTime: 0.35,

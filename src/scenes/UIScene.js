@@ -142,13 +142,19 @@ export default class UIScene extends Phaser.Scene {
     // (la oleada nueva aparece recién con su cartel: onWave; acá solo al empezar otra partida)
     if (!this.waveShown || (h.wave ?? 1) < this.waveShown) { this.waveShown = h.wave ?? 1; this.waveLabel.setText('WAVE ' + this.waveShown); }
     const showCombo = h.combo >= 2;
-    this.comboText.setText(showCombo ? 'COMBO x' + h.combo : '');
     this.multText.setText(h.mult > 1 ? 'x' + h.mult : '');   // con SCORE.multiplier apagado, mult es siempre 1: no se ve
-    if (showCombo) {
+    if (showCombo && h.combo !== this.comboLast) {
       this.tweens.killTweensOf(this.comboText);
-      this.comboText.setScale(1.25);
+      this.comboText.setText('COMBO x' + h.combo).setAlpha(1).setScale(1.25);
       this.tweens.add({ targets: this.comboText, scale: 1, duration: 120, ease: 'Back.out' });
+    } else if (!showCombo && this.comboLast >= 2) {
+      // se cortó: el último número se queda un momento y se desvanece suave (antes desaparecía de golpe)
+      this.tweens.killTweensOf(this.comboText);
+      this.comboText.setScale(1);
+      this.tweens.add({ targets: this.comboText, alpha: 0, delay: POPUP.comboHold * 1000, duration: POPUP.comboFade * 1000,
+        onComplete: () => this.comboText.setText('').setAlpha(1) });
     }
+    this.comboLast = h.combo;
     this.setPower(h.power);
   }
 
@@ -236,13 +242,28 @@ export default class UIScene extends Phaser.Scene {
 
   // Carteles de la jugada (FINISH!, ¡PODER!...): arriba al centro, en blanco, con la misma animación que los puntos
   // (POPUP), detrás de los personajes y en px de pantalla (GameScene.textBack), así el zoom de la cámara lenta no los corta
-  onAnnounce(text, size) {
+  // Con 'at' (función que da un punto del mundo, ej. arriba de la cabeza de Duki) lo sigue en cada cuadro aunque la
+  // cámara se mueva (update); si no, arriba al centro
+  onAnnounce(text, size, color = POPUP.text, at = null) {
     const y = H * POPUP.announceY, gs = this.gameScene;
-    const t = gs.add.text(W / 2, y, text, textStyle(size, POPUP.text, 8, { font: 'cartel' })).setOrigin(0.5).setScale(0.6);
+    const t = gs.add.text(W / 2, y, text, textStyle(size, color, 8, { font: 'cartel' })).setOrigin(0.5).setScale(0.6);
     gs.textBack.add(t);
     this.tweens.add({ targets: t, scale: 1, duration: 160, ease: 'Back.out' });
-    this.tweens.add({ targets: t, y: y - POPUP.rise * 0.6, duration: POPUP.time * 1000, ease: 'Sine.out' });
+    if (at) {
+      t.anchor = { at, rise: 0 };
+      (this.anchored ??= []).push(t);
+      this.placeAnchored(t);
+      this.tweens.add({ targets: t.anchor, rise: -POPUP.rise * 0.6, duration: POPUP.time * 1000, ease: 'Sine.out' });
+    } else this.tweens.add({ targets: t, y: y - POPUP.rise * 0.6, duration: POPUP.time * 1000, ease: 'Sine.out' });
     this.tweens.add({ targets: t, alpha: 0, delay: (POPUP.time - POPUP.fade) * 1000, duration: POPUP.fade * 1000, onComplete: () => t.destroy() });
+  }
+
+  // un cartel pegado a un punto del mundo: a px de pantalla con la cámara del juego (zoom, corrimiento, inclinación)
+  placeAnchored(t) {
+    // (cam.matrix no incluye el scroll: se resta antes)
+    const cam = this.gameScene.cameras.main, m = cam.matrix, p = t.anchor.at(), x = p.x - cam.scrollX, y = p.y - cam.scrollY;
+    const sx = x * m.a + y * m.c + m.e, sy = x * m.b + y * m.d + m.f;
+    t.setPosition(sx, Math.max(t.displayHeight * 0.6, sy + t.anchor.rise));
   }
 
   // Cartel grande al centro que entra y se va
@@ -481,6 +502,10 @@ export default class UIScene extends Phaser.Scene {
 
   update(time, delta) {
     this.updateFlowLabel();
+    if (this.anchored?.length) {
+      this.anchored = this.anchored.filter((t) => t.active);
+      for (const t of this.anchored) this.placeAnchored(t);
+    }
     if (this.scoreTarget != null && this.scoreShown !== this.scoreTarget) {
       const d = this.scoreTarget - this.scoreShown;
       this.scoreShown = Math.abs(d) < 1 ? this.scoreTarget : this.scoreShown + Math.sign(d) * Math.max(1, Math.abs(d) * (1 - Math.pow(0.85, delta / 16.7)));

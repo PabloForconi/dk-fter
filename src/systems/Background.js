@@ -52,14 +52,31 @@ function createDust(scene) {
       scene.tweens.add({ targets: ts, alpha: 0, duration: D.hide * 1000 });
       later(R.FloatBetween(D.every[0], D.every[1]));
     },
+    // al empezar cada partida ya está (pedido del usuario): visible desde el arranque, con el hueco sobre Duki
+    // cuando termina el acercamiento de la intro (at s), y después sigue como cualquier neblina
+    start(at = 0) {
+      scene.tweens.killTweensOf(ts);
+      gust({ instant: true, at });
+    },
   };
-  const gust = () => {
+  const gust = (o = {}) => {
     const k = trial.length ? trial.shift() : 1, next = trial.length ? D.trialGap : R.FloatBetween(D.every[0], D.every[1]);
     const dir = Math.random() < 0.5 ? -1 : 1, time = R.FloatBetween(D.time[0], D.time[1]), speed = R.FloatBetween(D.speed[0], D.speed[1]) * k;
-    const total = (time + 2 * D.fade) * 1000;
-    ts.tilePositionX = R.Between(0, src.width);
+    // instant (al empezar la partida): ya visible, sin fundido de entrada
+    const fadeIn = o.instant ? 0 : D.fade, total = (time + fadeIn + D.fade) * 1000;
+    // arranca con el hueco del dibujo (DUST.gapX, la columna menos densa) sobre Duki, cuando termina de aparecer
+    // (DUST.gapAt del fundido de entrada; o.at s al empezar la partida); después corre como siempre (pedido del
+    // usuario: tapaba a Duki)
+    if (D.gapX != null) {
+      const px = scene.player?.sprite?.x ?? W / 2, local = px - (ts.x - ts.width / 2);
+      const t0 = o.instant ? (o.at ?? 0) : D.fade * (D.gapAt ?? 1);
+      ts.tilePositionX = D.gapX - local / D.scale + dir * speed * t0 / D.scale;
+    } else ts.tilePositionX = R.Between(0, src.width);
     scene.tweens.add({ targets: ts, tilePositionX: ts.tilePositionX - dir * speed * (total / 1000) / D.scale, duration: total });
-    scene.tweens.add({ targets: ts, alpha: D.alpha, duration: D.fade * 1000, ease: 'Sine.easeInOut', yoyo: true, hold: time * 1000 });
+    if (o.instant) {
+      ts.setAlpha(D.alpha);
+      scene.tweens.add({ targets: ts, alpha: 0, duration: D.fade * 1000, ease: 'Sine.easeInOut', delay: time * 1000 });
+    } else scene.tweens.add({ targets: ts, alpha: D.alpha, duration: D.fade * 1000, ease: 'Sine.easeInOut', yoyo: true, hold: time * 1000 });
     later(total / 1000 + next);
   };
   later(R.FloatBetween(D.first[0], D.first[1]));

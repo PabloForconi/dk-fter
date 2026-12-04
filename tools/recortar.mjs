@@ -33,9 +33,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import ffmpeg from 'ffmpeg-static';
 import sharp from 'sharp';
-import { NOMBRES_DUKI, CUADROS_DUKI, buscarVideo, claveVideo } from './rutas.mjs';
+import { NOMBRES_DUKI, CUADROS_DUKI, buscarVideo, claveVideo, conCutout, sinCutout, esCutout } from './rutas.mjs';
 
 // ---- tamaño del atlas viejo (material/_viejo/prototipo2) ----
 // El cuadro puede ser más grande (--lienzo) mientras el pivote quede en la misma proporción:
@@ -70,7 +71,7 @@ const SPECK_MAX = 400;  // manchitas sueltas de menos que esto se borran
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const flag = (k) => args.includes('--' + k);
-const valued = new Set(['desde', 'hasta', 'ref', 'alto', 'escala', 'out', 'lienzo', 'previa', 'cuadros', 'accion', 'nombre', 'nombres', 'suela-k', 'suela-h', 'sombra-alto', 'sombra-tol']);
+const valued = new Set(['desde', 'hasta', 'ref', 'alto', 'escala', 'out', 'lienzo', 'previa', 'cuadros', 'accion', 'nombre', 'nombres', 'suela-k', 'suela-h', 'sombra-alto', 'sombra-tol', 'video-original']);
 const pos = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && valued.has(args[i - 1].slice(2))));
 let [video, name] = pos;
 // --accion NOMBRE: toma video, nombre y cuadros de tools/nombres/duki.json (lo que eligió tools/acciones.mjs)
@@ -82,7 +83,8 @@ let ACCION = null;
 if (opt('accion')) {
   const v = JSON.parse(fs.readFileSync(NOMBRES, 'utf8')).videos.find((v) => v.accion === opt('accion'));
   if (!v) throw new Error('No hay ninguna acción "' + opt('accion') + '" en ' + NOMBRES);
-  video = buscarVideo((f) => (v.video ? f === v.video : f.startsWith('magnific_') && claveVideo(f) === v.clave));
+  // si está el mismo video ya sin fondo (_cutout), ese (--video-original fuerza otro: ver --alfa más abajo)
+  video = opt('video-original') ?? conCutout(buscarVideo((f) => (v.video ? f === v.video || claveVideo(f) === claveVideo(v.video) && !/_cutout\./.test(f) : f.startsWith('magnific_') && claveVideo(f) === v.clave && !/_cutout\./.test(f))));
   if (!video) throw new Error('No encontré el video de ' + v.clave + ' en material/');
   name = opt('nombre', v.accion);
   list = v.cuadros || Array.from({ length: v.hasta - v.desde + 1 }, (_, i) => v.desde + i);
@@ -127,8 +129,28 @@ const ref = +opt('ref', list ? list[0] : from);
 const outDir = path.join(opt('out', CUADROS_DUKI), name);
 
 // --alfa: el video ya viene sin fondo (ProRes 4444 con transparencia, los _cutout de Magnific): se usa su alfa tal
-// cual, sin placa de fondo ni sombra
-const ALFA = flag('alfa');
+// cual, sin placa de fondo ni sombra. Con un _cutout es automático
+const ALFA = flag('alfa') || esCutout(video);
+// Con un _cutout cuyo original con fondo sigue en material/ (Old/), la escala y la posición (pies en el pivote) se
+// calculan con el original y el recorte de siempre: así queda exactamente donde estaba el recorte viejo y no hay
+// que recalibrar nada (el alfa del video tiene unos px más de borde y movía la escala y el centro)
+let COLOCAR = null, MASKS = null;
+const MASK_GROW = 3;   // px del video que se agranda el recorte viejo al usarlo de tope
+// (con --alfa explícito no: el policía y la fan 2 se recortaron y calibraron así)
+if (ALFA && !flag('alfa') && !opt('video-original')) {
+  const orig = sinCutout(video);
+  if (orig) {
+    const childArgs = ACCION ? [...process.argv.slice(2)] : process.argv.slice(2).map((a) => (a === video ? orig : a));
+    // ...y el recorte viejo de cada cuadro (su alfa) se usa de tope, un poco agrandado: el alfa de Magnific trae la
+    // sombra del piso pegada a los pies (casi opaca) y los efectos dibujados (humo, proyectiles); el recorte viejo ya
+    // los sacaba. Del _cutout queda el borde limpio, sin la línea gris
+    MASKS = path.join('material/_trabajo/_tmp_mascaras', String(process.pid));
+    childArgs.push('--video-original', orig, '--solo-colocar', '--mascaras', MASKS);
+    const outp = execFileSync(process.execPath, [fileURLToPath(import.meta.url), ...childArgs], { encoding: 'utf8', maxBuffer: 1 << 26 });
+    COLOCAR = JSON.parse(/COLOCAR (.*)/.exec(outp)[1]);
+    console.log('colocado como el original ' + path.basename(orig) + ': escala ' + COLOCAR.scale.toFixed(3));
+  }
+}
 
 // Lee los cuadros del video de a uno (RGB, o RGBA con --alfa) y llama a fn(rgb, índice)
 function frames(fn) {
@@ -602,6 +624,46 @@ await frames((f, i) => {
   console.log(`personaje ${b.x1 - b.x0 + 1}x${b.y1 - b.y0 + 1} px en el cuadro ${i} -> escala ${scale.toFixed(3)}`);
 });
 if (!place) throw new Error('El video no tiene el cuadro ' + ref);
+if (flag('solo-colocar')) {
+  if (opt('mascaras')) {
+    fs.mkdirSync(opt('mascaras'), { recursive: true });
+    await frames((f, i) => {
+      if (i < from || i > to || (list && !list.includes(i))) return;
+      const rgba = cut(f), m = Buffer.alloc(N);
+      for (let p = 0; p < N; p++) m[p] = rgba[p * 4 + 3];
+      fs.writeFileSync(path.join(opt('mascaras'), i + '.bin'), m);
+    });
+  }
+  console.log('COLOCAR ' + JSON.stringify(place)); process.exit(0);
+}
+if (COLOCAR) place = COLOCAR;
+// tope del recorte viejo (MASKS): su alfa agrandado MASK_GROW px (máximo en un cuadrado, separable). Y al revés,
+// bien adentro de lo que el recorte viejo daba opaco (achicado MASK_IN px) queda opaco aunque el alfa de Magnific
+// lo dé semitransparente: el blanco de los ojos de los zombies le salía casi transparente (se veía el fondo). Solo
+// donde el _cutout tiene algo de alfa (con 0 su color es negro)
+const MASK_IN = 3;
+function filtro(m, R, fn, init) {   // máximo o mínimo en un cuadrado de lado 2R+1, separable
+  const t = Buffer.alloc(N), o = Buffer.alloc(N);
+  for (let y = 0; y < VH; y++) for (let x = 0; x < VW; x++) {
+    let v = init; for (let k = Math.max(0, x - R); k <= Math.min(VW - 1, x + R); k++) v = fn(v, m[y * VW + k]);
+    t[y * VW + x] = v;
+  }
+  for (let y = 0; y < VH; y++) for (let x = 0; x < VW; x++) {
+    let v = init; for (let k = Math.max(0, y - R); k <= Math.min(VH - 1, y + R); k++) v = fn(v, t[k * VW + x]);
+    o[y * VW + x] = v;
+  }
+  return o;
+}
+function maskCap(rgba, i) {
+  const file = path.join(MASKS, i + '.bin');
+  if (!fs.existsSync(file)) return;
+  const m = fs.readFileSync(file), big = filtro(m, MASK_GROW, Math.max, 0), core = filtro(m, MASK_IN, Math.min, 255);
+  for (let q = 0; q < N; q++) {
+    const p = q * 4 + 3;
+    if (core[q] === 255 && rgba[p] >= 8) rgba[p] = 255;
+    else if (rgba[p] > big[q]) rgba[p] = big[q];
+  }
+}
 
 const previa = opt('previa'), PV = 0.4; // vista previa animada (webp) a esta escala del video
 const pv = [];
@@ -610,6 +672,7 @@ let n = 0, clipped = 0;
 await frames(async (f, i) => {
   if (i < from || i > to || (list && !list.includes(i))) return;
   curFrame = i; const rgba = cut(f);
+  if (MASKS) maskCap(rgba, i);
   // ventana del video que cae en el cuadro del atlas (pies en el pivote)
   const sw = Math.round(SRC_W / place.scale), sh = Math.round(SRC_H / place.scale);
   const sx = Math.round(place.cx - PIVOT.x * SRC_W / place.scale), sy = Math.round(place.feet + 1 - PIVOT.y * SRC_H / place.scale);
@@ -631,6 +694,7 @@ await frames(async (f, i) => {
   n++;
 });
 if (list) n = list.length;
+if (MASKS) fs.rmSync(MASKS, { recursive: true, force: true });
 console.log(`OK: ${n} cuadros` + (flag('sinpng') ? '' : ` -> ${outDir}`) + (clipped ? `  (OJO: en ${clipped} cuadros el personaje se sale del cuadro ${SRC_W}x${SRC_H})` : ''));
 
 if (previa) {

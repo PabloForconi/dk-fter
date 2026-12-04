@@ -30,6 +30,8 @@ export default class BootScene extends Phaser.Scene {
     this.load.font('Sedgwick Ave Display', sedgwick, 'woff2');
     loadBackground(this);
     for (const key of Object.keys(SPRITES)) this.load.multiatlas(key, `assets/${key}.json`, 'assets/');
+    // lo que se les cae al salir volando (el palo del policía)
+    for (const spr of Object.values(ENEMY_SPRITES)) if (spr.drop) this.load.image(spr.drop.key, spr.drop.file);
   }
 
   create() {
