@@ -45,7 +45,7 @@ export class Bystander extends Prop {
       this.stopAt = W / (2 * (CAMERA.baseZoom + CAMERA.comboZoomMax)) - CAMERA.shift - SELFIE.edge;
     }
     this.poseTime = R.FloatBetween(BYSTANDER.poseTime[0], BYSTANDER.poseTime[1]);
-    const x = side < 0 ? -BYSTANDER.spawnOffset : W + BYSTANDER.spawnOffset;
+    const x = PLAYER_X + side * (W / 2 + BYSTANDER.spawnOffset);
     this.root = scene.add.container(x, FLOOR_Y).setDepth(9.3);   // delante de los zombies (9) y detrás de Duki (10): así se ven y no se los confunde
     const looks = Object.keys(FAN_SPRITES).filter((k) => scene.textures.exists(k));
     this.look = look !== undefined ? look : looks.length ? Phaser.Utils.Array.GetRandom(looks) : null;

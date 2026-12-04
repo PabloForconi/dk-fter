@@ -10,7 +10,24 @@ export function calcWidth() {
 }
 export const W = calcWidth();
 export const FLOOR_Y = 900;          // línea donde apoyan los pies
-export const PLAYER_X = W / 2;
+// Dónde está Duki en el mundo: arranca en el centro y con TRAVEL avanza con cada golpe (setPlayerX). Es un "let"
+// exportado: los módulos que lo importan leen siempre el valor actual (todas las distancias se miden desde acá)
+export let PLAYER_X = W / 2;
+export function setPlayerX(x) { PLAYER_X = x; }
+
+// Avance con cada golpe (prueba): Duki se corre hacia el lado del golpe y se queda ahí (no vuelve al centro); la cámara
+// lo sigue con un poco de retraso y el fondo se mueve con su parallax. Para que no se vaya lejos, pasado 'soft' px del
+// centro del escenario los golpes hacia afuera avanzan cada vez menos (nada en 'limit') y los enemigos aparecen más del
+// lado que lo trae de vuelta ('bias': a 'limit', 0.5 + bias/2 de probabilidad del lado del centro)
+export const TRAVEL = {
+  enabled: true,
+  punch: 30, oneTwo: 60, kick: 50, heavy: 90, whiff: 15,   // px que avanza cada golpe (pesado y remate: heavy)
+  soft: 100,
+  limit: 500,
+  bias: 0.8,
+  camLerp: 0.05,         // cuánto se acerca la cámara a Duki por cuadro (a 60 fps): menos, más retraso
+  moveTime: 0.12,        // s mínimos del deslizamiento cuando no hay paso (se ve el avance)
+};
 
 // Fondo: capas del PSD del usuario (tools/psd.mjs + tools/fondo.mjs → public/assets/fondos/<nombre>/)
 export const BACKGROUND = {
@@ -325,6 +342,8 @@ export const ENEMY = {
   guardKnock: 20,
   counterWindow: 0.6,
   counterTime: 0.36,
+  counterReach: 40,      // más lejos que su alcance + esto, el contraataque primero se acerca (embistiendo) y pega al llegar
+  missSlack: 100,        // si al terminar su golpe Duki está más lejos que su alcance + esto, sale al aire (no saca vida)
   // Amague (tipo con feints): frena justo afuera del alcance y hace como que pega; si tocás, pegás al aire
   feintMargin: 60,       // px más allá del alcance de Duki donde frena a amagar
   feintTime: 0.34,
@@ -432,7 +451,11 @@ export const BYSTANDER = {
   powerLoss: 0.25,
   scoreLoss: 300,
   lifeLoss: true,        // pegarle a un fan saca una vida (al de la selfie no: solo te quedás sin la foto)
-  killGrace: 0.3,        // s después de matar de un lado en que un toque ahí no le pega al fan (sale al aire)
+  hitGrace: 0.6,         // s después de pegarle (o tirarle un golpe) a un enemigo de un lado en que un toque ahí no le pega al fan (sale al aire)
+  killGrace: 1.2,        // lo mismo después de matar a uno de ese lado (más largo: se sigue tocando por inercia)
+                         // (los dos cuentan desde que Duki puede volver a pegar: fin del remate lento o del movimiento largo)
+  safeDist: 700,         // con un enemigo vivo de ese lado a menos de esto, el fan no recibe golpes: el toque sale al aire
+                         // (se veían encimados y no se sabía si el zombie estaba al alcance; la gente tenía miedo de pegar)
   hitSlack: 20,          // al fan le pega si está a menos que el alcance de la patada + su medio cuerpo + esto (sin paso)
 };
 
@@ -529,22 +552,22 @@ export const ENEMY_TYPES = {
   // approach: cómo se acerca cada uno (se sortea al aparecer, con estos pesos): walk camina hasta pegar, run
   // corre desde que entra, walkRun entra caminando y desde runFrom px del centro corre (a runSpeed). Una vez que
   // pegó o le pegaron, vuelve a acercarse solo caminando (corriendo levanta los brazos y quedaba mal)
-  normal: { hp: [2, 3], speed: 170, attackTime: 0.42, color: 0xd1495b, scale: 1.0,  score: 100, unlockKills: 0,  weight: 6, sprite: ['zombie1', 'zombie2'], contactDist: 270, rush: false,
+  normal: { hp: [2, 3], speed: 170, attackTime: 0.42, color: 0xd1495b, scale: 1.0,  score: 100, unlockKills: 0, wave: 1,  weight: 6, sprite: ['zombie1', 'zombie2'], contactDist: 270, rush: false,
             approach: { walk: 0.5, run: 0.25, walkRun: 0.25 }, runSpeed: 750, runFrom: 800,
             // los primeros 2 o 3 de la partida vienen caminando (para aprender); después salen de una bolsa
             // (approachBag): cada tres, uno de cada forma en orden mezclado, así la variedad aparece enseguida
             firstWalkers: [3, 3], approachBag: ['walk', 'run', 'walkRun'] },
-  runner: { hp: [2, 2], speed: 580, attackTime: 0.32, color: 0xf6ae2d, scale: 0.92, score: 150, unlockKills: 5,  weight: 3 },
-  feint:  { hp: [2, 3], speed: 340, attackTime: 0.36, color: 0xe86fd0, scale: 0.96, score: 200, unlockKills: 8,  weight: 2, intro: true, feints: [1, 2] },
-  guard:  { hp: [3, 4], speed: 375, attackTime: 0.44, color: 0x3fa34d, scale: 1.05, score: 250, unlockKills: 14, weight: 2, intro: true, guard: true, guardHits: [2, 3],
+  runner: { hp: [2, 2], speed: 580, attackTime: 0.32, color: 0xf6ae2d, scale: 0.92, score: 150, unlockKills: 5, wave: 1,  weight: 3 },
+  feint:  { hp: [2, 3], speed: 340, attackTime: 0.36, color: 0xe86fd0, scale: 0.96, score: 200, unlockKills: 8, wave: 2,  weight: 2, intro: true, feints: [1, 2] },
+  guard:  { hp: [3, 4], speed: 375, attackTime: 0.44, color: 0x3fa34d, scale: 1.05, score: 250, unlockKills: 14, wave: 2, weight: 2, intro: true, guard: true, guardHits: [2, 3],
             sprite: ['policia'], rush: false },   // sin embestida: no tiene video de correr y al final trotaba a 1,9x
-  thrower: { hp: [2, 2], speed: 300, attackTime: 0.42, color: 0xb5651d, scale: 0.98, score: 200, unlockKills: 20, weight: 1.5, intro: true, bottles: [2, 3] },
-  jumper:  { hp: [2, 2], speed: 420, attackTime: 0.36, color: 0x29e7cd, scale: 0.9,  score: 200, unlockKills: 28, weight: 1.5, intro: true, jumps: true },
+  thrower: { hp: [2, 2], speed: 300, attackTime: 0.42, color: 0xb5651d, scale: 0.98, score: 200, unlockKills: 20, wave: 3, weight: 1.5, intro: true, bottles: [2, 3] },
+  jumper:  { hp: [2, 2], speed: 420, attackTime: 0.36, color: 0x29e7cd, scale: 0.9,  score: 200, unlockKills: 28, wave: 3, weight: 1.5, intro: true, jumps: true },
   // El agarrador entra en pinza con otro agarrador del lado contrario. Mientras camina los golpes comunes no lo
   // frenan (walkArmor) y su golpe aguanta uno común (armorHits): mientras peleás con uno, el otro te agarra
-  grabber: { hp: [4, 5], speed: 280, attackTime: 0.5,  color: 0x7d8597, scale: 1.15, score: 300, unlockKills: 36, weight: 1.3, intro: true, grab: true, armor: true, armorHits: 2, walkArmor: true },
-  tough:  { hp: [5, 6], speed: 230, attackTime: 0.46, color: 0x8e6bd1, scale: 1.12, score: 300, unlockKills: 42, weight: 2 },
-  brute:  { hp: [8, 9], speed: 200, attackTime: 0.5,  color: 0x2e86ab, scale: 1.25, score: 500, unlockKills: 55, weight: 1.5 },
+  grabber: { hp: [4, 5], speed: 280, attackTime: 0.5,  color: 0x7d8597, scale: 1.15, score: 300, unlockKills: 36, wave: 4, weight: 1.3, intro: true, grab: true, armor: true, armorHits: 2, walkArmor: true },
+  tough:  { hp: [5, 6], speed: 230, attackTime: 0.46, color: 0x8e6bd1, scale: 1.12, score: 300, unlockKills: 42, wave: 5, weight: 2 },
+  brute:  { hp: [8, 9], speed: 200, attackTime: 0.5,  color: 0x2e86ab, scale: 1.25, score: 500, unlockKills: 55, wave: 6, weight: 1.5 },
   // El jefe no sale al azar (unlockKills Infinity): aparece al empezar cada BOSS.everyWaves oleadas
   boss:    { hp: [40, 40], speed: 170, attackTime: 0.5, color: 0xb3001b, scale: 1.45, score: 3000, unlockKills: Infinity, weight: 0,
              guard: true, guardHits: [3, 3], guardOpen: 0.8, feints: [1, 2], armor: true, boss: true },
@@ -723,17 +746,35 @@ export const FAN_SPRITES = {
 export const OPENING = { enabled: true, halfway: 0.5, firstDelay: 0.8 };
 
 export const DIFFICULTY = {
-  spawnIntervalStart: 1.3,   // segundos entre apariciones al empezar
-  spawnIntervalMin: 0.38,
-  spawnDecay: 0.965,         // el intervalo se multiplica por esto en cada muerte
-  speedMulPerKill: 0.012,
-  speedMulMax: 1.8,
-  attackMulPerKill: 0.007,   // los golpes enemigos se hacen más rápidos
+  speedMulMax: 1.8,          // topes de la dificultad (ver SPAWN: sube por oleada)
   attackMulMin: 0.55,
-  maxAlivePerSide: 5,
-  doubleSpawnFromKills: 10,  // desde acá a veces entran de los dos lados a la vez
-  doubleSpawnChance: 0.35,
+  maxAlivePerSide: 4,
   hurtPushBack: 90,          // cuánto se alejan los enemigos cercanos cuando te pegan (respiro)
+};
+// Aparición por oleada (antes un reloj que se aceleraba con las muertes totales: en la oleada 2 ya entraba uno cada
+// 0,38 s y había hasta 10 en pantalla). Cada oleada define cuántos enemigos puede haber vivos a la vez
+// (alive: [al empezar, al terminar]: sube a lo largo de la oleada) y entran en tandas (burst: [mín, máx] por tanda),
+// con 'gap' s entre los de una misma tanda. La tanda siguiente espera a que haya lugar para ella entera y un respiro de
+// 'pause' s. La velocidad de los enemigos (speed) y el ritmo de sus golpes (attack: menos es más rápido) también van de
+// [al empezar, al terminar] cada oleada. Pasada la última de la lista, cada oleada suma 'grow' a la última
+// (topes: DIFFICULTY.speedMulMax / attackMulMin, y maxAlive). Los tipos especiales se suman de a uno por oleada
+// (ENEMY_TYPES[..].wave, hasta dos por oleada): cada uno se presenta cuando entró su 'introAt' de la oleada
+export const SPAWN = {
+  waves: [
+    { alive: [2, 3], burst: [1, 2], speed: [1.0, 1.06], attack: [1.0, 0.96] },
+    { alive: [3, 4], burst: [1, 2], speed: [1.06, 1.14], attack: [0.96, 0.9] },
+    { alive: [3, 4], burst: [2, 3], speed: [1.12, 1.2], attack: [0.92, 0.86] },
+    { alive: [4, 5], burst: [2, 3], speed: [1.18, 1.27], attack: [0.88, 0.82] },
+    { alive: [4, 5], burst: [2, 3], speed: [1.24, 1.33], attack: [0.84, 0.78] },
+    { alive: [5, 6], burst: [2, 4], speed: [1.3, 1.4], attack: [0.8, 0.74] },
+  ],
+  grow: { speed: 0.05, attack: -0.03 },
+  maxAlive: 7,
+  gap: [0.35, 0.8],
+  pause: [0.8, 1.6],
+  introAt: [0.25, 0.6],  // cuánto de la oleada tiene que haber entrado para presentar al 1º y al 2º tipo nuevo de esa oleada
+  introOrder: ['guard', 'feint', 'thrower', 'jumper', 'grabber'],   // orden de las presentaciones (todos los que tienen intro)
+  bossGap: 0.6,          // s entre los extras del jefe (por BOSS.spawnSlow y su vida), con el tope de la oleada
 };
 
 export const SCORE = {

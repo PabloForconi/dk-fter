@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import {
-  W, H, FLOOR_Y, PLAYER_X, PLAYER, ANIM_FPS, COMBO, STRIKES, CHAINS, FINISHERS, ACCIONES, FX, ENEMY, ENEMY_TYPES, DIFFICULTY, SCORE, CAMERA, POWER, HEAVY, RAGE,
+  W, H, FLOOR_Y, PLAYER_X, setPlayerX, TRAVEL, SPAWN, PLAYER, ANIM_FPS, COMBO, STRIKES, CHAINS, FINISHERS, ACCIONES, FX, ENEMY, ENEMY_TYPES, DIFFICULTY, SCORE, CAMERA, POWER, HEAVY, RAGE,
   SPAM, PERFECT, FIGHT_TEXT, GRAB, BOTTLE, BYSTANDER, SELFIE, BOSS, WAVE, CHALLENGES, POPUP, FAN_SPRITES, OPENING,
 } from '../config.js';
 import { sound } from '../systems/Audio.js';
@@ -192,7 +192,7 @@ export default class GameScene extends Phaser.Scene {
     this.commitUntil = 0;     // movimiento largo en curso: el toque se guarda (bufferedSide) y sale al terminar
     this.bufferedSide = null;
     this.festCam = null;     // zoom a Duki mientras festeja
-    this.lastKillAt = { [-1]: -99, [1]: -99 };   // última muerte de cada lado (respiro para no pegarle al fan)
+    this.fanSafeUntil = { [-1]: -99, [1]: -99 }; // hasta cuándo un toque de cada lado no le pega al fan (fanGrace)
     this.curStreak = 0;
     this.introduced = new Set();   // tipos especiales que ya se presentaron en esta partida
     this.presenting = null;        // los que están entrando solos (lista)
@@ -211,6 +211,7 @@ export default class GameScene extends Phaser.Scene {
     this.invulnUntil = 0;
     this.freezeUntil = 0;
     this.spawnTimer = 0.8;
+    this.burstLeft = 0; this.nextBurst = null; this.burstReady = true;   // tandas (updateSpawner)
     this.opening = OPENING.enabled ? { step: 0, wait: OPENING.firstDelay } : null;   // los tres primeros zombies (updateOpening)
     this.alt = { punch: -1, kick: -1 };  // alternancia de variantes por tipo
     this.pending = null;      // golpe en vuelo: { target, strike, at, stepped }
@@ -232,6 +233,8 @@ export default class GameScene extends Phaser.Scene {
     this.nextGhostAt = 0;
     sound.rage(false);
     this.game.events.emit('rage', false);
+    setPlayerX(W / 2);
+    this.camTrack = 0;
     this.player.reset();
     this.emitHud();
   }
@@ -304,10 +307,14 @@ export default class GameScene extends Phaser.Scene {
       return;
     }
     if (!target) {
-      // Sin enemigo al alcance: si hay un fan, le pega (mal). Justo después de matar de ese lado no: sale al aire
+      // Sin enemigo al alcance: si hay un fan, le pega (mal). Pero no si hay un zombie cerca de ese lado (el jugador no
+      // puede saber si está al alcance y el fan suele estar encimado) ni justo después de pegarle a alguien de ese lado
+      // (una patada lo saca del alcance y el toque siguiente le pegaba al fan): en esos casos sale al aire
       let prop = this.findProp(side);
-      if (prop && t - this.lastKillAt[side] < BYSTANDER.killGrace) prop = null;
+      if (prop && (t < this.fanSafeUntil[side]
+        || this.enemies.some((e) => e.alive && e.side === side && e.dist() < BYSTANDER.safeDist))) prop = null;
       const s = prop && prop.dist() > COMBO.punchFront ? STRIKES.kick1 : STRIKES.jab;
+      if (!prop && this.advance(side, TRAVEL.whiff) > 0.5) this.player.stepTo(PLAYER_X, TRAVEL.moveTime * 1000);
       this.player.strike(s, s.contactTime / rageMul);
       sound.swing(s.type);
       if (prop?.kind === 'bystander') this.hitBystander(prop);
@@ -315,6 +322,7 @@ export default class GameScene extends Phaser.Scene {
       this.emitHud();
       return;
     }
+    this.fanGrace(side, BYSTANDER.hitGrace);
     // Perfecto: le pegás justo cuando arranca su golpe
     const perfect = target.state === 'attack' && target.timer <= PERFECT.window;
 
@@ -399,11 +407,16 @@ export default class GameScene extends Phaser.Scene {
     // Que el puño o el pie calce justo en el frente del enemigo:
     // primero Duki da un paso corto, y lo que falte (o sobre) lo absorbe el enemigo.
     // (al saltarín interceptado no: Duki salta en el lugar y él sigue su salto)
+    // Avance (TRAVEL): Duki se corre hacia el lado del golpe y se queda ahí; nunca tanto que quede encimado al enemigo
+    // (como mucho lo que le sobra al golpe más lo que se puede correr al enemigo para atrás)
+    const adv = air || strike.power ? 0
+      : this.advance(side, this.travelFor(strike), Math.max(0, target.front() - (strike.reach - COMBO.overlap) + COMBO.maxPushBack));
     const gap = air ? 0 : target.front() - (strike.reach - COMBO.overlap);
     const step = Phaser.Math.Clamp(gap, 0, strike.step ?? COMBO.maxStep);
     const rest = air ? 0 : Phaser.Math.Clamp(gap - step, -COMBO.maxPushBack, COMBO.enemySlack);
     const moveTime = Math.min(windup, step / COMBO.stepSpeed) * 1000;
-    if (step > 1) this.player.stepTo(PLAYER_X + side * step, moveTime);
+    if (step > 1) this.player.stepTo(PLAYER_X + side * step, adv > 0.5 ? Math.max(moveTime, Math.min(windup, (step + adv) / COMBO.stepSpeed) * 1000) : moveTime);
+    else if (adv > 0.5) this.player.stepTo(PLAYER_X, Math.max(TRAVEL.moveTime, windup) * 1000);
     if (Math.abs(rest) > 1) target.slideBy(rest, Math.max(40, windup * 1000 * 0.8));
 
     this.player.strike(strike, windup);
@@ -560,6 +573,41 @@ export default class GameScene extends Phaser.Scene {
     return best ?? this.enemies.find((e) => e.side === side && e.interceptable) ?? null;
   }
 
+  // Cuánto avanza Duki con este golpe (TRAVEL)
+  travelFor(strike) {
+    if (!TRAVEL.enabled) return 0;
+    if (strike.finisher || strike.heavy || strike.slow) return TRAVEL.heavy;
+    if ((strike.hits ?? 1) > 1) return TRAVEL.oneTwo;
+    return strike.type === 'kick' ? TRAVEL.kick : TRAVEL.punch;
+  }
+
+  // Corre a Duki (su lugar en el mundo, PLAYER_X) hacia 'side'. Hacia afuera del escenario, pasado TRAVEL.soft, cada vez
+  // menos (nada en TRAVEL.limit). Devuelve cuánto avanzó (el sprite lo lleva el que llama, con stepTo)
+  advance(side, amount, maxForward = Infinity) {
+    if (!TRAVEL.enabled || !amount) return 0;
+    const out = side * (PLAYER_X - W / 2);
+    const k = out <= TRAVEL.soft ? 1 : Phaser.Math.Clamp((TRAVEL.limit - out) / (TRAVEL.limit - TRAVEL.soft), 0, 1);
+    const d = Math.max(0, Math.min(amount * k, maxForward));
+    if (d > 0.5) setPlayerX(PLAYER_X + side * d);
+    return d;
+  }
+
+  // Lado por donde entra un enemigo: al azar, pero si Duki se corrió del centro, más del lado que lo trae de vuelta
+  spawnSide() {
+    const off = PLAYER_X - W / 2;
+    if (!TRAVEL.enabled || Math.abs(off) < 1) return Math.random() < 0.5 ? -1 : 1;
+    const pBack = 0.5 + 0.5 * TRAVEL.bias * Math.min(1, Math.abs(off) / TRAVEL.limit);
+    return Math.random() < pBack ? -Math.sign(off) : Math.sign(off);
+  }
+
+  // Respiro para no pegarle al fan de ese lado después de pegarle (o matar) a un enemigo de ahí. Cuenta desde que Duki
+  // puede volver a pegar (al terminar la cámara lenta del remate o el movimiento largo, donde sale el toque guardado),
+  // no desde el contacto: si no, se gastaba mientras los toques no hacían nada y el primero le pegaba al fan
+  fanGrace(side, dur) {
+    const free = Math.max(this.now(), this.finisherActive ? this.slowUntil : 0, this.commitUntil);
+    this.fanSafeUntil[side] = Math.max(this.fanSafeUntil[side], free + dur);
+  }
+
   // Fan al alcance de ese lado (solo si no hay ningún enemigo)
   fanReach() {
     return STRIKES.kick1.reach - COMBO.overlap + ENEMY.halfWidth + BYSTANDER.hitSlack;
@@ -621,6 +669,7 @@ export default class GameScene extends Phaser.Scene {
 
   hitEnemy(target, strike, order) {
     target.locked = false;
+    this.fanGrace(target.side, BYSTANDER.hitGrace);
     const hx = target.x - target.side * 40;
     const hy = FLOOR_Y - (strike.type === 'kick' ? 230 : 290) * target.type.scale + Math.min(0, target.body.y);   // en el aire, más arriba
     // los efectos del impacto salen en la punta del golpe (el puño o el pie de Duki en este cuadro)
@@ -884,7 +933,7 @@ export default class GameScene extends Phaser.Scene {
   }
 
   onKill(target) {
-    this.lastKillAt[target.side] = this.now();
+    this.fanGrace(target.side, BYSTANDER.killGrace);
     this.curStreak++;
     this.bump('streak', this.curStreak);
     this.bump('kills', this.kills);
@@ -926,6 +975,7 @@ export default class GameScene extends Phaser.Scene {
       this.game.events.emit('wave', wave);
     };
     this.spawnTimer = Math.max(this.spawnTimer, fest ? fest + WAVE.afterFest : WAVE.rest);
+    this.burstLeft = 0; this.nextBurst = null; this.burstReady = true;   // la primera tanda, sin otro respiro
     if (!fest) this.celebrateUntil = this.now() + WAVE.rest;
     // el cartel WAVE N entra apenas la cámara empieza a alejarse del festejo (y mientras tapa a Duki, él vuelve a
     // la guardia: festejoRelease), así el cambio de pose y el cartel aprovechan ese movimiento
@@ -1392,21 +1442,39 @@ export default class GameScene extends Phaser.Scene {
 
   // --- Aparición de enemigos y dificultad ---
 
+  // Lo de esta oleada en SPAWN (pasada la última de la lista, la última más 'grow' por cada oleada de más)
+  waveCfg() {
+    const L = SPAWN.waves, c = L[Math.min(this.wave, L.length) - 1], extra = Math.max(0, this.wave - L.length);
+    if (!extra) return c;
+    const add = (r, d) => r.map((v) => v + d * extra);
+    return { ...c, speed: add(c.speed, SPAWN.grow.speed), attack: add(c.attack, SPAWN.grow.attack) };
+  }
+
+  // Cuánto va de la oleada (0 al empezar, 1 cuando entraron todos)
+  waveProgress() { return Phaser.Math.Clamp(this.waveSpawned / WAVE.every, 0, 1); }
+
+  // Cuántos enemigos puede haber vivos a la vez ahora (sube a lo largo de la oleada)
+  aliveCap() {
+    const [a, b] = this.waveCfg().alive;
+    return Math.min(SPAWN.maxAlive, Math.round(Phaser.Math.Linear(a, b, this.waveProgress())));
+  }
+
+  // Velocidad y ritmo de los golpes de los que entran ahora (por oleada, de menos a más dentro de cada una)
   mods() {
+    const c = this.waveCfg(), p = this.waveProgress();
     return {
-      speedMul: Math.min(DIFFICULTY.speedMulMax, 1 + this.kills * DIFFICULTY.speedMulPerKill),
-      attackMul: Math.max(DIFFICULTY.attackMulMin, 1 - this.kills * DIFFICULTY.attackMulPerKill),
+      speedMul: Math.min(DIFFICULTY.speedMulMax, Phaser.Math.Linear(c.speed[0], c.speed[1], p)),
+      attackMul: Math.max(DIFFICULTY.attackMulMin, Phaser.Math.Linear(c.attack[0], c.attack[1], p)),
     };
   }
 
-  spawnInterval() {
-    return Math.max(DIFFICULTY.spawnIntervalMin, DIFFICULTY.spawnIntervalStart * Math.pow(DIFFICULTY.spawnDecay, this.kills));
-  }
+  // ¿Ya entra este tipo? Desde su oleada (wave) y sus muertes mínimas (unlockKills)
+  typeUnlocked(t) { return this.wave >= (t.wave ?? Infinity) && this.kills >= (t.unlockKills ?? 0); }
 
   // Al azar entre los desbloqueados; los especiales solo si ya se presentaron y no hay otro igual vivo
   pickType() {
     const alive = new Set(this.enemies.filter((e) => e.alive).map((e) => e.typeKey));
-    const pool = Object.entries(ENEMY_TYPES).filter(([key, t]) => this.kills >= t.unlockKills
+    const pool = Object.entries(ENEMY_TYPES).filter(([key, t]) => this.typeUnlocked(t)
       && (!t.intro || (this.introduced.has(key) && !alive.has(key))));
     const total = pool.reduce((s, [, t]) => s + t.weight, 0);
     let r = Math.random() * total;
@@ -1469,8 +1537,10 @@ export default class GameScene extends Phaser.Scene {
     if (!this.bossMinions) { this.bossMinions = true; this.spawnTimer = 0.6; }
     this.spawnTimer -= dt;
     if (this.spawnTimer > 0) return;
-    this.spawn(Math.random() < 0.5 ? -1 : 1, this.bossMinionType(ratio));
-    this.spawnTimer = this.spawnInterval() * BOSS.spawnSlow * (0.4 + ratio);
+    // con el tope de enemigos de la oleada (el jefe no cuenta)
+    if (this.enemies.filter((e) => e.alive && !e.type.boss).length >= this.aliveCap()) return;
+    this.spawn(this.spawnSide(), this.bossMinionType(ratio));
+    this.spawnTimer = SPAWN.bossGap * BOSS.spawnSlow * (0.4 + ratio);
   }
 
   screenClear() {
@@ -1505,23 +1575,38 @@ export default class GameScene extends Phaser.Scene {
       this.presenting = null;
       this.spawnTimer = Math.min(this.spawnTimer, 1);
     }
-    // Tipo especial nuevo: espera la pantalla vacía y entra solo
-    const fresh = Object.entries(ENEMY_TYPES).find(([k, t]) => t.intro && !this.introduced.has(k) && this.kills >= t.unlockKills);
+    // Tipo especial nuevo (de a uno por oleada: ENEMY_TYPES[..].wave), pasado SPAWN.introAt de la oleada: espera la
+    // pantalla vacía y entra solo
+    // (el 1º de la oleada al 25%, el 2º al 60%: SPAWN.introAt; así se juega un rato con cada uno antes del siguiente)
+    const key = SPAWN.introOrder.find((k) => !this.introduced.has(k) && this.typeUnlocked(ENEMY_TYPES[k]));
+    const nth = SPAWN.introOrder.filter((k) => this.introduced.has(k) && ENEMY_TYPES[k].wave === this.wave).length;
+    const fresh = key && this.waveProgress() >= SPAWN.introAt[Math.min(nth, SPAWN.introAt.length - 1)] && [key, ENEMY_TYPES[key]];
     if (fresh) {
       if (!this.screenClear()) return;
       this.introduced.add(fresh[0]);
-      const e = this.spawn(rnd(), fresh[0], true);
+      const e = this.spawn(this.spawnSide(), fresh[0], true);
       this.presenting = e ? [e, e.partner].filter(Boolean) : null;
       return;
     }
+    // Tandas con tope de enemigos vivos (SPAWN): la tanda siguiente espera a que haya lugar para ella entera y un
+    // respiro (pause); los de una tanda entran con 'gap' s entre uno y otro
     this.spawnTimer -= dt;
     if (this.spawnTimer > 0) return;
-    const side = rnd();
-    if (!this.spawn(side)) this.spawn(-side);
-    if (this.kills >= DIFFICULTY.doubleSpawnFromKills && Math.random() < DIFFICULTY.doubleSpawnChance) this.spawn(-side);
+    const alive = this.enemies.filter((e) => e.alive).length, cap = this.aliveCap();
+    if (this.burstLeft <= 0) {
+      this.nextBurst ??= Phaser.Math.Between(...this.waveCfg().burst);
+      if (alive + Math.min(this.nextBurst, cap) > cap) return;
+      if (!this.burstReady) { this.burstReady = true; this.spawnTimer = Phaser.Math.FloatBetween(...SPAWN.pause); return; }
+      this.burstLeft = Math.min(this.nextBurst, WAVE.every - this.waveSpawned);
+      this.nextBurst = null;
+      this.burstReady = false;
+    }
+    if (alive >= cap) return;
+    const side = this.spawnSide();
+    if (this.spawn(side) || this.spawn(-side)) this.burstLeft--;
     // De vez en cuando, un fan que cruza a sacarse una foto
     if (this.kills >= BYSTANDER.fromKills && this.now() >= this.fanReadyAt && Math.random() < BYSTANDER.chance) this.spawnFan(rnd(), false);
-    this.spawnTimer = this.spawnInterval() * Phaser.Math.FloatBetween(0.8, 1.2);
+    this.spawnTimer = this.burstLeft > 0 ? Phaser.Math.FloatBetween(...SPAWN.gap) : 0;
   }
 
   // Arranque (OPENING): uno caminando, el segundo del otro lado cuando el primero va por la mitad, el tercero recién
@@ -1551,6 +1636,7 @@ export default class GameScene extends Phaser.Scene {
     } else if (!o.third || halfway(o.third, o.from)) {
       this.opening = null;
       this.spawnTimer = 0;   // el cuarto entra ya, con la aparición normal
+      this.burstReady = true;
     }
   }
 
@@ -1695,7 +1781,9 @@ export default class GameScene extends Phaser.Scene {
     const wave = (a, b, c) => (Math.sin(ft * a + c) + 0.6 * Math.sin(ft * b + c * 2.3)) / 1.6;
     cam.rotation = this.camTilt + Phaser.Math.DegToRad(fl.tilt * wave(0.31, 0.73, 2.1));
     this.camKick = (this.camKick || 0) * Math.pow(CAMERA.kickDecay, dt * 60);
-    cam.scrollX = this.camX + fl.x * wave(0.43, 1.07, 0) - this.camKick + kiX;
+    // sigue a Duki con un poco de retraso (TRAVEL): se adelanta un poco en pantalla con el golpe y la cámara lo alcanza
+    this.camTrack = (this.camTrack ?? 0) + ((PLAYER_X - W / 2) - (this.camTrack ?? 0)) * (1 - Math.pow(1 - TRAVEL.camLerp, dt * 60));
+    cam.scrollX = this.camTrack + this.camX + fl.x * wave(0.43, 1.07, 0) - this.camKick + kiX;
     // Mantiene fija la altura del pecho al hacer zoom, así los pies no se van de cuadro. En cámara lenta
     // (más zoom y franjas de cine) centra a Duki en la pantalla para que entre entero entre las franjas.
     // En el festejo también, con Duki entero.

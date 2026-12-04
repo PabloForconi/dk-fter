@@ -45,7 +45,7 @@ export default class Enemy {
     this.jumpsLeft = type.jumps ? 1 : 0;
     this.armorCount = 0;
 
-    const x = side < 0 ? -ENEMY.spawnOffset : W + ENEMY.spawnOffset;
+    const x = PLAYER_X + side * (W / 2 + ENEMY.spawnOffset);   // desde el borde de la pantalla (Duki puede haberse corrido)
     this.root = scene.add.container(x, FLOOR_Y).setDepth(9);
     const [sw, sh, sa] = SHADOWS.enemy;
     this.shadow = addShadow(scene, 0, SHADOWS.y, [sw * type.scale, sh, sa]);
@@ -189,11 +189,17 @@ export default class Enemy {
   // Mientras pega baja la guardia: interrumpirlo en ese momento le entra
   get guarding() { return this.guardUp && this.state !== 'attack' && this.alive; }
 
-  // Contraataque: golpe rápido del que se cubre cuando le das la espalda
+  // Desde dónde pega (por tipo o por dibujo)
+  contact() { return this.spr?.contactDist ?? this.type.contactDist ?? ENEMY.contactDist; }
+
+  // Contraataque: golpe rápido del que se cubre cuando le das la espalda. Si quedó lejos (las patadas de Duki llegan
+  // mucho más lejos que su golpe), primero se acerca embistiendo y pega al llegar (counterIn); antes pegaba desde
+  // donde estuviera y conectaba igual: el jefe te sacaba vidas desde 420-470 px con un alcance de 190
   counter() {
     this.blocks = 0;
     this.warn.setVisible(false);
     this.guardG.setAlpha(1);
+    if (this.dist() > this.contact() + ENEMY.counterReach) { this.counterIn = true; this.toApproach(); return; }
     this.startAttack(ENEMY.counterTime);
   }
 
@@ -255,7 +261,7 @@ export default class Enemy {
 
   think(dt, stopDist, isFront) {
     // desde dónde pega (por tipo): la fila se corre lo mismo para que el primero frene justo ahí
-    const contact = this.spr?.contactDist ?? this.type.contactDist ?? ENEMY.contactDist;
+    const contact = this.contact();
     stopDist += contact - ENEMY.contactDist;
 
     // La guardia rota vuelve a subir sola
@@ -278,13 +284,13 @@ export default class Enemy {
           break;
         }
         // Amague: frena justo afuera del alcance y hace como que pega
-        if (isFront && this.feintsLeft > 0 && d <= PLAYER.attackRange + ENEMY.feintMargin) {
+        if (isFront && !this.counterIn && this.feintsLeft > 0 && d <= PLAYER.attackRange + ENEMY.feintMargin) {
           this.state = 'feint';
           this.timer = 0;
           break;
         }
         // Embestida: el último tramo lo hacen corriendo (solo el primero de la fila)
-        const rush = isFront && d < ENEMY.rushDist && this.type.rush !== false;
+        const rush = isFront && (this.counterIn || (d < ENEMY.rushDist && this.type.rush !== false));
         // con arte: el primero puede acercarse un poco más mientras espera un cuadro del paso que empalme bien
         const late = isFront ? this.spr?.attackLate ?? 0 : 0;
         if (this.walk(dt, stopDist - late, rush) && isFront && d <= contact + 4) this.startAttack();
@@ -312,7 +318,9 @@ export default class Enemy {
         }
         if (p >= 1) {
           this.armorCount = 0;
-          if (this.type.grab) this.scene.enemyGrabs(this);
+          // si Duki quedó fuera de su alcance mientras pegaba (se corrió, lo empujaron), el golpe sale al aire
+          if (this.dist() > this.contact() + ENEMY.missSlack) this.startRecover();
+          else if (this.type.grab) this.scene.enemyGrabs(this);
           else { this.scene.enemyStrikes(this); this.startRecover(); }
         }
         break;
@@ -487,6 +495,8 @@ export default class Enemy {
   toApproach() { this.state = 'approach'; this.timer = 0; }
 
   startAttack(time = this.attackTime) {
+    // el contraataque que tuvo que acercarse pega rápido al llegar
+    if (this.counterIn) { this.counterIn = false; time = Math.min(time, ENEMY.counterTime); }
     this.state = 'attack'; this.timer = 0; this.curAttackTime = time;
     // el cuadro del zarpazo que pega (hitFrame) cae justo cuando conecta el golpe
     if (this.sprite) this.playAnim('attack', this.spr.hitFrame / 24 / time, true);
@@ -537,6 +547,7 @@ export default class Enemy {
   // low: el golpe es la piña baja (con arte, al romperse se dobla: spr.anims.hurtLow; si no, el golpe de siempre)
   block(low = false) {
     this.locked = false;
+    this.counterIn = false;
     this.bracing = false;
     this.calm = true;
     this.blocks++;
@@ -597,6 +608,7 @@ export default class Enemy {
   // Devuelve true si lo mató. knockback viene limitado para que no salga del alcance.
   takeHit(strike, knockback = strike.knockback) {
     this.locked = false;
+    this.counterIn = false;
     this.bracing = false;
     this.calm = true;   // le pegaron: vuelve caminando
     this.hp -= strike.damage;

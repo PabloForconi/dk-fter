@@ -494,7 +494,7 @@ export default class UIScene extends Phaser.Scene {
     const g = this.gameScene;
     this.debugText.setText(
       `fps ${Math.round(this.game.loop.actualFps)}  ·  enemigos ${g.enemies.length}  ·  muertes ${g.kills}  ·  ancho ${W}\n` +
-      `intervalo ${g.spawnInterval().toFixed(2)}s  ·  vel x${g.mods().speedMul.toFixed(2)}  ·  ataque x${g.mods().attackMul.toFixed(2)}` +
+      `oleada ${g.wave} ${Math.round(g.waveProgress() * 100)}%  ·  vivos ${g.enemies.filter((e) => e.alive).length}/${g.aliveCap()}  ·  vel x${g.mods().speedMul.toFixed(2)}  ·  ataque x${g.mods().attackMul.toFixed(2)}` +
       `  ·  furia ${g.rage ? (g.rageUntil - g.now()).toFixed(1) + 's' : 'lista en ' + Math.max(0, g.rageReadyAt - g.now()).toFixed(1) + 's'}`);
   }
 }
