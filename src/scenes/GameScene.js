@@ -647,11 +647,13 @@ export default class GameScene extends Phaser.Scene {
     return best ?? this.enemies.find((e) => e.side === side && e.interceptable) ?? null;
   }
 
-  // Hasta dónde llega Duki en el modo diablo hacia 'side': hasta el borde de lo que se ve (menos RAGE.dash.edge)
+  // Hasta dónde llega Duki en el modo diablo hacia 'side': el borde de lo que se ve más RAGE.dash.beyond (antes
+  // terminaba 60 px antes del borde: después de deslizarse para un lado, los del otro quedaban justo afuera o
+  // asomando, el toque salía al aire y el que tenía en la espalda le pegaba)
   rageReach(side) {
     const v = this.cameras.main.worldView;
     const edge = side > 0 ? v.right - PLAYER_X : PLAYER_X - v.x;
-    return Math.max(PLAYER.attackRange, edge - RAGE.dash.edge);
+    return Math.max(PLAYER.attackRange, edge + RAGE.dash.beyond);
   }
 
   // Cuánto avanza Duki con este golpe (TRAVEL)
@@ -1790,7 +1792,9 @@ export default class GameScene extends Phaser.Scene {
           e.swarm = true;        // al llegar de los dos lados dispara la furia (updateRage; se borra al dispararla)
           e.crowd = { row: sw.row, jitter: k ? R.FloatBetween(-sw.rowJitter, sw.rowJitter) : 0 };   // fila apretada y despareja
           e.root.x = PLAYER_X + side * at;
-          at += Math.random() < sw.gapChance ? R.FloatBetween(...sw.gap) : R.FloatBetween(...sw.spread);
+          // los primeros amontonados, los de atrás más separados (sw.tight, sw.far)
+          at += k + 1 >= (sw.tight ?? Infinity) ? R.FloatBetween(...sw.far)
+            : Math.random() < sw.gapChance ? R.FloatBetween(...sw.gap) : R.FloatBetween(...sw.spread);
           group.push([e, k]);
         }
       }

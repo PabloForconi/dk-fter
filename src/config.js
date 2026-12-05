@@ -377,12 +377,14 @@ export const RAGE = {
   cooldown: 12,          // segundos desde que termina hasta que se puede volver a activar
   speed: 1.5,            // los golpes de Duki llegan antes y recupera más rápido
   // Deslizamiento (pedido del usuario; reemplaza al avance triple): tocar un lado va al enemigo más cercano de ese lado
-  // que se vea en pantalla (hasta 'edge' px antes del borde), aunque esté lejos del alcance de siempre: Duki se desliza
+  // que se vea en pantalla o esté hasta 'beyond' px más allá del borde (antes, solo hasta 60 px antes del borde: después
+  // de deslizarse para un lado, los del otro quedaban afuera y el toque salía al aire), aunque esté lejos del alcance
+  // de siempre: Duki se desliza
   // lo necesario para conectar a 'speed' px/s y le pega, sin el tope de TRAVEL; llega con el frente del enemigo a
   // punchAt (piña) o kickAt (patada), una y una (kickAt pasa punchFront + longPunch: si no, sale el uno-dos). Mientras
   // va no le pegan; nunca le pega a un fan. La cámara lo sigue más rápido (camLerp, en vez de TRAVEL.camLerp).
   // Al terminar la furia se queda donde quedó
-  dash: { enabled: true, speed: 4200, punchAt: 200, kickAt: 345, edge: 60, camLerp: 0.16 },
+  dash: { enabled: true, speed: 4200, punchAt: 200, kickAt: 345, beyond: 400, camLerp: 0.16 },
   worldMul: 0.75,        // el resto del mundo un poco más lento: el contraste da la sensación de velocidad
   zoom: 0.04,
   ghostEvery: 0.035,     // cada cuánto queda un fantasma
@@ -645,7 +647,10 @@ export const WAVE = {
   // oleada ni para los topes de vivos), amontonados sin quedar prolijos: entre uno y otro 'spread' px al azar y, cada
   // tanto (gapChance), un hueco más grande ('gap'); los de atrás caminan un poco más rápido o más lento (speedVar) y
   // al frenar hacen fila más apretados que la común ('row' px entre uno y otro, ± 'rowJitter')
+  // Los primeros 'tight' de cada lado vienen amontonados (spread y gap) y los de atrás más separados ('far', px entre
+  // uno y otro), así en la furia Duki se desliza más para ir a buscarlos (pedido del usuario)
   swarm: { waves: [2], at: 0.75, calm: 1, perSide: 7, spread: [60, 115], gapChance: 0.25, gap: [180, 260],
+    tight: 3, far: [230, 420],
     speedVar: 0.08, row: 115, rowJitter: 35, rageAt: 0,
     // después del modo diablo todavía vienen estos (al azar entre los dos) de los 25, sueltos, y recién después el jefe
     // (pedido del usuario: que la furia no quede pegada al jefe)
