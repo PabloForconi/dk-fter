@@ -287,8 +287,10 @@ export default class GameScene extends Phaser.Scene {
     this.lastInputAt = t;
     this.camSide = side;
     // Tocar el otro lado sin nada cerca de ese lado: Duki solo se da vuelta, en guardia, sin tirar la piña
+    // (en el modo diablo, si de ese lado hay alguien a quien ir a buscar, va)
     if (side !== this.player.dir
       && !this.enemies.some((e) => e.alive && e.side === side && e.dist() < ACCIONES.turnClearDist)
+      && !(this.rage && RAGE.dash?.enabled && this.findTarget(side))
       && !this.props.some((p) => p.alive && p.side === side && p.dist() < ACCIONES.turnClearDist)) {
       this.player.face(side);
       this.player.idle();
@@ -325,7 +327,8 @@ export default class GameScene extends Phaser.Scene {
       // puede saber si está al alcance y el fan suele estar encimado) ni justo después de pegarle a alguien de ese lado
       // (una patada lo saca del alcance y el toque siguiente le pegaba al fan): en esos casos sale al aire
       let prop = this.findProp(side);
-      if (prop && (t < this.fanSafeUntil[side]
+      // (en el modo diablo nunca: el golpe sale al aire)
+      if (prop && (this.rage || t < this.fanSafeUntil[side]
         || this.enemies.some((e) => e.alive && e.side === side && e.dist() < BYSTANDER.safeDist))) prop = null;
       const s = prop && prop.dist() > COMBO.punchFront ? STRIKES.kick1 : STRIKES.jab;
       if (!prop && this.advance(side, TRAVEL.whiff) > 0.5) this.player.stepTo(PLAYER_X, TRAVEL.moveTime * 1000);
@@ -340,6 +343,17 @@ export default class GameScene extends Phaser.Scene {
     // Perfecto: le pegás justo cuando arranca su golpe
     const perfect = target.state === 'attack' && target.timer <= PERFECT.window;
 
+    // Modo diablo (RAGE.dash): si el enemigo está más lejos que el alcance de siempre, Duki se desliza hasta él (lo
+    // necesario para conectar) y le pega; llega a distancia de piña o de patada, una y una. Mientras va no le pegan.
+    // Se corre su lugar en el mundo (PLAYER_X, sin el tope de TRAVEL) ya, así todo lo de abajo calcula desde donde llega
+    let dash = 0;
+    const D = RAGE.dash;
+    if (this.rage && D?.enabled && !target.type.jumps && target.state !== 'jump' && target.dist() > PLAYER.attackRange) {
+      this.rageDashKick = !this.rageDashKick;
+      dash = Math.max(0, target.front() - (this.rageDashKick ? D.kickAt : D.punchAt));
+      if (dash > 1) setPlayerX(PLAYER_X + side * dash);
+      else dash = 0;
+    }
     // La distancia elige el tipo; cada tipo alterna sus variantes; el timing arma la cadena
     const type = target.front() < COMBO.punchFront ? 'punch' : 'kick';
     this.chainIdx = t - this.chainLast < COMBO.chainWindow ? this.chainIdx + 1 : 0;
@@ -451,6 +465,11 @@ export default class GameScene extends Phaser.Scene {
     }
     // golpes que acelerados se ven mal (la patada voladora) tienen un tiempo mínimo hasta el contacto
     if (!strike.slow && strike.minWindup) windup = Math.max(windup, strike.minWindup);
+    // el deslizamiento de la furia tiene que entrar antes del contacto (y mientras va, no le pegan)
+    if (dash) {
+      windup = Math.max(windup, dash / D.speed);
+      this.invulnUntil = Math.max(this.invulnUntil, t + windup);
+    }
 
     // Que el puño o el pie calce justo en el frente del enemigo:
     // primero Duki da un paso corto, y lo que falte (o sobre) lo absorbe el enemigo.
@@ -458,13 +477,15 @@ export default class GameScene extends Phaser.Scene {
     // Avance (TRAVEL): Duki se corre hacia el lado del golpe y se queda ahí; nunca tanto que quede encimado al enemigo
     // (como mucho lo que le sobra al golpe más lo que se puede correr al enemigo para atrás)
     // (lo que no pudo avanzar porque el enemigo está pegado lo avanza después del contacto, siguiéndolo: follow)
-    const want = air || strike.power ? 0 : this.travelFor(strike);
+    const want = air || strike.power || dash ? 0 : this.travelFor(strike);
     const adv = want ? this.advance(side, want, Math.max(0, target.front() - (strike.reach - COMBO.overlap) + COMBO.maxPushBack)) : 0;
     const gap = air ? 0 : target.front() - (strike.reach - COMBO.overlap);
     const step = Phaser.Math.Clamp(gap, 0, strike.step ?? COMBO.maxStep);
     const rest = air ? 0 : Phaser.Math.Clamp(gap - step, -COMBO.maxPushBack, COMBO.enemySlack);
     const moveTime = Math.min(windup, step / COMBO.stepSpeed) * 1000;
-    if (step > 1) this.player.stepTo(PLAYER_X + side * step, adv > 0.5 ? Math.max(moveTime, Math.min(windup, (step + adv) / COMBO.stepSpeed) * 1000) : moveTime);
+    // (con el deslizamiento de la furia el sprite todavía está donde estaba: recorre dash + paso)
+    if (dash) this.player.stepTo(PLAYER_X + side * step, Math.min(windup, (dash + step) / D.speed) * 1000);
+    else if (step > 1) this.player.stepTo(PLAYER_X + side * step, adv > 0.5 ? Math.max(moveTime, Math.min(windup, (step + adv) / COMBO.stepSpeed) * 1000) : moveTime);
     else if (adv > 0.5) this.player.stepTo(PLAYER_X, Math.max(TRAVEL.moveTime, windup) * 1000);
     if (Math.abs(rest) > 1) target.slideBy(rest, Math.max(40, windup * 1000 * 0.8));
 
@@ -614,22 +635,30 @@ export default class GameScene extends Phaser.Scene {
   }
 
   // El enemigo más cercano de ese lado al que algún golpe puede llegar (con paso incluido)
+  // (en el modo diablo, el más cercano de ese lado que se vea en pantalla, aunque esté lejos: Duki va hasta él, RAGE.dash)
   findTarget(side) {
     let best = null;
+    const range = this.rage && RAGE.dash?.enabled ? this.rageReach(side) : PLAYER.attackRange;
     for (const e of this.enemies) {
       if (!e.targetable || e.side !== side) continue;
-      if (e.dist() <= PLAYER.attackRange && (!best || e.dist() < best.dist())) best = e;
+      if (e.dist() <= range && (!best || e.dist() < best.dist())) best = e;
     }
     // Si no, el saltarín que viene volando de frente por ese lado
     return best ?? this.enemies.find((e) => e.side === side && e.interceptable) ?? null;
   }
 
+  // Hasta dónde llega Duki en el modo diablo hacia 'side': hasta el borde de lo que se ve (menos RAGE.dash.edge)
+  rageReach(side) {
+    const v = this.cameras.main.worldView;
+    const edge = side > 0 ? v.right - PLAYER_X : PLAYER_X - v.x;
+    return Math.max(PLAYER.attackRange, edge - RAGE.dash.edge);
+  }
+
   // Cuánto avanza Duki con este golpe (TRAVEL)
   travelFor(strike) {
     if (!TRAVEL.enabled) return 0;
-    const k = this.rage ? TRAVEL.rageMul ?? 1 : 1;   // en el modo diablo avanza más
-    if (strike.finisher || strike.heavy || strike.slow) return TRAVEL.heavy * k;
-    return (strike.type === 'kick' ? TRAVEL.kick : TRAVEL.punch) * k;
+    if (strike.finisher || strike.heavy || strike.slow) return TRAVEL.heavy;
+    return strike.type === 'kick' ? TRAVEL.kick : TRAVEL.punch;
   }
 
   // Corre a Duki (su lugar en el mundo, PLAYER_X) hacia 'side'. Hacia afuera del escenario, pasado TRAVEL.soft, cada vez
@@ -1459,11 +1488,13 @@ export default class GameScene extends Phaser.Scene {
   updateRage(t) {
     // Amontonamiento (WAVE.swarm): apenas llegan de los dos lados, furia segura (sin cooldown ni contar cuántos quedan:
     // pedido del usuario, si mataba a los primeros a medida que llegaban no salía), recién cuando de los dos lados hay
-    // alguno al alcance de los golpes de Duki (antes salía con ellos todavía lejos y había que esperarlos).
+    // alguno al alcance de los golpes de Duki (antes salía con ellos todavía lejos y había que esperarlos). Alcanza con
+    // uno de cualquier lado (antes hacía falta uno de cada lado a la vez: si el jugador mataba a todos los de un lado
+    // antes de que llegaran los del otro, nunca salía).
     // Es especial (la presentación del modo diablo): dura hasta que muere el último zombie de la oleada (rageSpecial);
     // si ya había una furia común, pasa a ser esta
-    const swarmIn = (s) => this.enemies.some((e) => e.alive && e.swarm && e.side === s && e.dist() <= PLAYER.attackRange + WAVE.swarm.rageAt);
-    if ((this.mode === 'playing' && !this.finisherActive || this.rage) && swarmIn(-1) && swarmIn(1)) {
+    const swarmIn = this.enemies.some((e) => e.alive && e.swarm && e.dist() <= PLAYER.attackRange + WAVE.swarm.rageAt);
+    if ((this.mode === 'playing' && !this.finisherActive || this.rage) && swarmIn) {
       for (const e of this.enemies) e.swarm = false;
       if (!this.rage) this.startRage(t);
       this.rageSpecial = true;
@@ -1498,6 +1529,8 @@ export default class GameScene extends Phaser.Scene {
 
   startRage(t) {
     this.rage = true;
+    // en el modo diablo no hay fans: los que están se van corriendo (y no viene ninguno nuevo: spawnFan, selfieSide)
+    for (const p of this.props) if (p.kind === 'bystander' && p.alive) p.scram();
     this.rageTintTo(1, RAGE.tintIn);
     this.bump('rages');
     this.surroundedSince = null;
@@ -2013,7 +2046,9 @@ export default class GameScene extends Phaser.Scene {
     cam.rotation = this.camTilt + Phaser.Math.DegToRad(fl.tilt * wave(0.31, 0.73, 2.1));
     this.camKick = (this.camKick || 0) * Math.pow(CAMERA.kickDecay, dt * 60);
     // sigue a Duki con un poco de retraso (TRAVEL): se adelanta un poco en pantalla con el golpe y la cámara lo alcanza
-    this.camTrack = (this.camTrack ?? 0) + ((PLAYER_X - W / 2) - (this.camTrack ?? 0)) * (1 - Math.pow(1 - TRAVEL.camLerp, dt * 60));
+    // (en el modo diablo lo sigue más rápido: con los deslizamientos largos se quedaba atrás)
+    const camLerp = this.rage && RAGE.dash?.enabled ? RAGE.dash.camLerp : TRAVEL.camLerp;
+    this.camTrack = (this.camTrack ?? 0) + ((PLAYER_X - W / 2) - (this.camTrack ?? 0)) * (1 - Math.pow(1 - camLerp, dt * 60));
     const pullX = this.pullK ? this.pullCam.side * PB.shift * this.pullK : 0;
     cam.scrollX = this.camTrack + this.camX + fl.x * wave(0.43, 1.07, 0) - this.camKick + kiX + pullX;
     // Mantiene fija la altura del pecho al hacer zoom, así los pies no se van de cuadro. En cámara lenta

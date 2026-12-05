@@ -179,6 +179,16 @@ export class Bystander extends Prop {
     }
   }
 
+  // Arrancó el modo diablo: se va corriendo por donde vino (el que entra, saca fotos, espera la selfie o viene a
+  // sacársela; el que ya se la está sacando la termina). Pedido del usuario: en la furia no hay fans
+  scram() {
+    if (!['in', 'wait', 'pose', 'rush'].includes(this.state)) return;
+    this.flashDot.setVisible(false);
+    this.flip();
+    this.state = 'flee';
+    if (this.sprite) this.anim('run', BYSTANDER.fleeSpeed);
+  }
+
   // Se va caminando por donde vino
   leave() {
     this.state = 'out';

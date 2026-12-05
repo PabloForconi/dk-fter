@@ -31,7 +31,6 @@ export const TRAVEL = {
   followTime: 0.2,       // s del avance después del contacto (follow)
   camLerp: 0.05,         // cuánto se acerca la cámara a Duki por cuadro (a 60 fps): menos, más retraso
   moveTime: 0.12,        // s mínimos del deslizamiento cuando no hay paso (se ve el avance)
-  rageMul: 3,            // en el modo diablo avanza esto veces más (pedido del usuario); soft y limit siguen igual
 };
 
 // Fondo: capas del PSD del usuario (tools/psd.mjs + tools/fondo.mjs → public/assets/fondos/<nombre>/)
@@ -377,6 +376,13 @@ export const RAGE = {
   emptyTime: 0.5,
   cooldown: 12,          // segundos desde que termina hasta que se puede volver a activar
   speed: 1.5,            // los golpes de Duki llegan antes y recupera más rápido
+  // Deslizamiento (pedido del usuario; reemplaza al avance triple): tocar un lado va al enemigo más cercano de ese lado
+  // que se vea en pantalla (hasta 'edge' px antes del borde), aunque esté lejos del alcance de siempre: Duki se desliza
+  // lo necesario para conectar a 'speed' px/s y le pega, sin el tope de TRAVEL; llega con el frente del enemigo a
+  // punchAt (piña) o kickAt (patada), una y una (kickAt pasa punchFront + longPunch: si no, sale el uno-dos). Mientras
+  // va no le pegan; nunca le pega a un fan. La cámara lo sigue más rápido (camLerp, en vez de TRAVEL.camLerp).
+  // Al terminar la furia se queda donde quedó
+  dash: { enabled: true, speed: 4200, punchAt: 200, kickAt: 345, edge: 60, camLerp: 0.16 },
   worldMul: 0.75,        // el resto del mundo un poco más lento: el contraste da la sensación de velocidad
   zoom: 0.04,
   ghostEvery: 0.035,     // cada cuánto queda un fantasma
