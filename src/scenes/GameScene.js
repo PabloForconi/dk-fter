@@ -976,6 +976,7 @@ export default class GameScene extends Phaser.Scene {
 
   spawnFan(side, running) {
     if (this.props.some((p) => p.kind === 'bystander' && !p.selfie)) return;
+    if (this.fanOn(side)) return;   // ni del lado donde está el de la selfie
     // no entra encima de un zombie que viene entrando por ese lado (el del spam: ese lado o nada)
     if (this.edgeBusy(side)) return;
     // Con el jefe vivo no vienen: tocar hacia él mientras se burla lejos es errar, y el fan quedaba en el medio
@@ -1040,10 +1041,10 @@ export default class GameScene extends Phaser.Scene {
       this.bossDim(false);
     }
     // A veces, si falta vida, aparece el fan de la selfie (da vida)
-    const t = this.now();
+    const t = this.now(), side = this.selfieSide();
     if (this.lives < PLAYER.lives && t >= this.selfieReadyAt && Math.random() < SELFIE.chance
       && !this.props.some((p) => p.selfie && p.alive)
-      && this.addFan(this.selfieSide(), false, true)) {
+      && side !== null && this.addFan(side, false, true)) {
       this.selfieReadyAt = t + SELFIE.cooldown;
     }
   }
@@ -1165,10 +1166,15 @@ export default class GameScene extends Phaser.Scene {
     }
   }
 
-  // Lado por donde entra el fan de la selfie: el contrario al jefe (si está), si no al azar
+  // ¿Hay un fan (común o de la selfie) de ese lado? Nunca dos fans del mismo lado (pedido del usuario)
+  fanOn(side) { return this.props.some((p) => p.kind === 'bystander' && p.alive && p.side === side); }
+
+  // Lado por donde entra el fan de la selfie: el contrario al jefe (si está), si no al azar; nunca donde ya hay un fan
+  // (null si no hay lado libre: no viene)
   selfieSide() {
     const boss = this.boss();
-    return boss?.alive ? -boss.side : Math.random() < 0.5 ? -1 : 1;
+    const sides = boss?.alive ? [-boss.side] : Math.random() < 0.5 ? [-1, 1] : [1, -1];
+    return sides.find((s) => !this.fanOn(s)) ?? null;
   }
 
   // Con la última vida viene seguro un fan de la selfie (SELFIE.lastLife), a los 'delay' s de quedar con 1 vida o de
@@ -1180,7 +1186,8 @@ export default class GameScene extends Phaser.Scene {
     const t = this.now();
     if (this.lastLifeFanAt === null) { this.lastLifeFanAt = t + cfg.delay; return; }
     if (t < this.lastLifeFanAt) return;
-    if (this.addFan(this.selfieSide(), false, true)) {
+    const side = this.selfieSide();   // con fans de los dos lados espera a que se vaya uno
+    if (side !== null && this.addFan(side, false, true)) {
       this.lastLifeFanAt = null;
       this.selfieReadyAt = t + SELFIE.cooldown;
     }
@@ -1459,8 +1466,9 @@ export default class GameScene extends Phaser.Scene {
     // cerca: entre los primeros closeRows de su fila (desde donde frena cada uno, según su contactDist)
     const near = (e) => e.dist() < (e.spr?.contactDist ?? e.type.contactDist ?? ENEMY.contactDist) + (RAGE.closeRows - 0.5) * ENEMY.spacing;
     // Amontonamiento (WAVE.swarm): apenas llegan de los dos lados, furia segura (sin cooldown ni contar cuántos quedan:
-    // pedido del usuario, si mataba a los primeros a medida que llegaban no salía)
-    const sw = alive.filter((e) => e.swarm && e.dist() < (e.spr?.contactDist ?? ENEMY.contactDist) + WAVE.swarm.rageAt);
+    // pedido del usuario, si mataba a los primeros a medida que llegaban no salía), recién cuando de los dos lados hay
+    // alguno al alcance de los golpes de Duki (antes salía con ellos todavía lejos y había que esperarlos)
+    const sw = alive.filter((e) => e.swarm && e.dist() <= PLAYER.attackRange + WAVE.swarm.rageAt);
     if (sw.some((e) => e.side < 0) && sw.some((e) => e.side > 0)) {
       for (const e of this.enemies) e.swarm = false;
       this.startRage(t);
@@ -1873,9 +1881,13 @@ export default class GameScene extends Phaser.Scene {
     const frozen = t < this.freezeUntil || dying === 0;
     for (const side of [-1, 1]) {
       const row = this.enemies.filter((e) => e.alive && e.side === side).sort((a, b) => a.dist() - b.dist());
+      // El jefe no ocupa lugar en la fila: él siempre puede pegar y sus extras de ese lado hacen fila entre ellos y
+      // pegan como siempre aunque él esté adelante (pedido del usuario: antes esperaban detrás de él toda la pelea)
+      const queue = row.filter((e) => !e.type.boss);
       // Mientras te agarran, los demás no pegan
       // (mientras te agarran, festejás o perdiste, nadie arranca a pegar)
-      row.forEach((e, i) => {
+      row.forEach((e) => {
+        const i = e.type.boss ? 0 : queue.indexOf(e);
         // Cada uno se acerca a su velocidad; solo hacen fila donde frenan. Antes el que caminaba detrás de otro que
         // avanzaba frenaba a ENEMY.spacing de él, y el que venía corriendo y lo alcanzaba pasaba a caminar: esperaban
         // a los que iban en camino y caminaban lento, trabados (sacados a pedido del usuario; pueden verse encimados)

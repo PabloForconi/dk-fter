@@ -490,7 +490,9 @@ export const BOTTLE = {
   // recorrido, y el giro se frena con ella (spin es el de la salida, en rad/s)
   speed: [900, 560],     // casi en línea recta hacia Duki, girando hacia adelante
   spin: 22,              // rad/s al salir
-  backSpeed: [1600, 1100],   // devuelta: más rápido, derecha y con medio giro nomás hasta el tirador (backTurns)
+  // devuelta: más rápido, derecha y con medio giro nomás hasta el tirador (backTurns). Bajada un 20% a pedido del
+  // usuario (antes [1600, 1100])
+  backSpeed: [1280, 880],
   backTurns: 0.5,
   drop: 35,              // cuánto baja en todo el viaje (de la mano del tirador hasta la altura del puño de Duki)
   throwFrom: 120,        // sale de la mano, esto por delante del tirador
@@ -629,9 +631,10 @@ export const WAVE = {
   // Amontonamiento (pedido del usuario, para que el modo diablo salga jugando): en estas oleadas, pasado 'at' de la
   // oleada, se espera a que queden como mucho 'calm' enemigos vivos y entran perSide zombies comunes de cada lado a
   // la vez, caminando en fila (separados 'spread' px) y todos a la misma velocidad (llegan juntos de los dos lados).
-  // La furia sale segura (sin cooldown ni contar) cuando el primero de cada lado está a menos de su contactDist +
-  // rageAt px: 250 la dispara un poco antes de que lleguen las patadas de Duki (457), así no se los mata de a uno
-  swarm: { waves: [2], at: 0.75, calm: 1, perSide: 3, spread: 130, rageAt: 250 },
+  // La furia sale segura (sin cooldown ni contar) cuando el primero de cada lado ya está al alcance de los golpes de
+  // Duki (PLAYER.attackRange, ~457 px) + rageAt px (pedido del usuario: antes salía a contactDist + 250, unos 520 px,
+  // y con la furia prendida había que esperar a que llegaran para tener a quién pegarle)
+  swarm: { waves: [2], at: 0.75, calm: 1, perSide: 3, spread: 130, rageAt: 0 },
 };
 
 // Desafíos: 'perRun' al azar por partida; cada uno da 'bonus' puntos
