@@ -233,6 +233,7 @@ export default class GameScene extends Phaser.Scene {
     this.powerCam = null;
     this.finisherActive = false;
     this.rage = false;
+    this.rageSpecial = false;      // la furia del amontonamiento (dura hasta el último de la oleada)
     if (this.rageBands) {
       this.tweens.killTweensOf([this.rageTint, this.rageBands, this.rageFx].filter(Boolean));
       this.rageBands.setAlpha(0);
@@ -626,8 +627,9 @@ export default class GameScene extends Phaser.Scene {
   // Cuánto avanza Duki con este golpe (TRAVEL)
   travelFor(strike) {
     if (!TRAVEL.enabled) return 0;
-    if (strike.finisher || strike.heavy || strike.slow) return TRAVEL.heavy;
-    return strike.type === 'kick' ? TRAVEL.kick : TRAVEL.punch;
+    const k = this.rage ? TRAVEL.rageMul ?? 1 : 1;   // en el modo diablo avanza más
+    if (strike.finisher || strike.heavy || strike.slow) return TRAVEL.heavy * k;
+    return (strike.type === 'kick' ? TRAVEL.kick : TRAVEL.punch) * k;
   }
 
   // Corre a Duki (su lugar en el mundo, PLAYER_X) hacia 'side'. Hacia afuera del escenario, pasado TRAVEL.soft, cada vez
@@ -977,6 +979,7 @@ export default class GameScene extends Phaser.Scene {
   spawnFan(side, running) {
     if (this.props.some((p) => p.kind === 'bystander' && !p.selfie)) return;
     if (this.fanOn(side)) return;   // ni del lado donde está el de la selfie
+    if (this.rage) return;          // ni en el modo diablo (pedido del usuario)
     // no entra encima de un zombie que viene entrando por ese lado (el del spam: ese lado o nada)
     if (this.edgeBusy(side)) return;
     // Con el jefe vivo no vienen: tocar hacia él mientras se burla lejos es errar, y el fan quedaba en el medio
@@ -1172,6 +1175,7 @@ export default class GameScene extends Phaser.Scene {
   // Lado por donde entra el fan de la selfie: el contrario al jefe (si está), si no al azar; nunca donde ya hay un fan
   // (null si no hay lado libre: no viene)
   selfieSide() {
+    if (this.rage) return null;   // en el modo diablo no viene (pedido del usuario; el de la última vida espera)
     const boss = this.boss();
     const sides = boss?.alive ? [-boss.side] : Math.random() < 0.5 ? [-1, 1] : [1, -1];
     return sides.find((s) => !this.fanOn(s)) ?? null;
@@ -1453,7 +1457,25 @@ export default class GameScene extends Phaser.Scene {
 
   // Se activa sola cuando te acosan: muchos enemigos en pantalla o varios cerca de los dos lados
   updateRage(t) {
+    // Amontonamiento (WAVE.swarm): apenas llegan de los dos lados, furia segura (sin cooldown ni contar cuántos quedan:
+    // pedido del usuario, si mataba a los primeros a medida que llegaban no salía), recién cuando de los dos lados hay
+    // alguno al alcance de los golpes de Duki (antes salía con ellos todavía lejos y había que esperarlos).
+    // Es especial (la presentación del modo diablo): dura hasta que muere el último zombie de la oleada (rageSpecial);
+    // si ya había una furia común, pasa a ser esta
+    const swarmIn = (s) => this.enemies.some((e) => e.alive && e.swarm && e.side === s && e.dist() <= PLAYER.attackRange + WAVE.swarm.rageAt);
+    if ((this.mode === 'playing' && !this.finisherActive || this.rage) && swarmIn(-1) && swarmIn(1)) {
+      for (const e of this.enemies) e.swarm = false;
+      if (!this.rage) this.startRage(t);
+      this.rageSpecial = true;
+      return;
+    }
     if (this.rage) {
+      if (this.rageSpecial) {
+        // la del amontonamiento: hasta que no quede ningún enemigo de la oleada (el jefe no cuenta: entra después)
+        if (!this.enemies.some((e) => e.alive && !e.type.boss)) this.endRage(t);
+        else if (t >= this.nextGhostAt) { this.player.ghost(); this.nextGhostAt = t + RAGE.ghostEvery; }
+        return;
+      }
       // sin nadie cerca a quien pegarle (o con uno solo), se termina
       if (this.enemies.filter((e) => e.alive && e.dist() < RAGE.emptyDist).length > RAGE.endWith) this.rageEmptySince = null;
       else this.rageEmptySince ??= t;
@@ -1465,15 +1487,6 @@ export default class GameScene extends Phaser.Scene {
     const alive = this.enemies.filter((e) => e.alive);
     // cerca: entre los primeros closeRows de su fila (desde donde frena cada uno, según su contactDist)
     const near = (e) => e.dist() < (e.spr?.contactDist ?? e.type.contactDist ?? ENEMY.contactDist) + (RAGE.closeRows - 0.5) * ENEMY.spacing;
-    // Amontonamiento (WAVE.swarm): apenas llegan de los dos lados, furia segura (sin cooldown ni contar cuántos quedan:
-    // pedido del usuario, si mataba a los primeros a medida que llegaban no salía), recién cuando de los dos lados hay
-    // alguno al alcance de los golpes de Duki (antes salía con ellos todavía lejos y había que esperarlos)
-    const sw = alive.filter((e) => e.swarm && e.dist() <= PLAYER.attackRange + WAVE.swarm.rageAt);
-    if (sw.some((e) => e.side < 0) && sw.some((e) => e.side > 0)) {
-      for (const e of this.enemies) e.swarm = false;
-      this.startRage(t);
-      return;
-    }
     if (t < this.rageReadyAt) return;
     const close = (side) => alive.filter((e) => e.side === side && near(e)).length;
     const l = close(-1), r = close(1);
@@ -1498,6 +1511,7 @@ export default class GameScene extends Phaser.Scene {
 
   endRage(t) {
     this.rage = false;
+    this.rageSpecial = false;
     this.rageTintTo(0, RAGE.tintOut);
     this.rageReadyAt = t + RAGE.cooldown;
     sound.rage(false);
@@ -1731,30 +1745,43 @@ export default class GameScene extends Phaser.Scene {
     if (sw?.waves.includes(this.wave) && !this.swarmed.has(this.wave) && this.waveProgress() >= sw.at) {
       if (this.enemies.filter((e) => e.alive).length > sw.calm) return;
       this.swarmed.add(this.wave);
-      const n = Math.min(sw.perSide, Math.floor((WAVE.every - this.waveSpawned) / 2));
+      // extra: no pasan por spawn (no cuentan para los 25 de la oleada ni para los topes de vivos por lado)
+      const R = Phaser.Math;
       const group = [];
-      for (const side of [-1, 1]) for (let k = 0; k < n; k++) {
-        const e = this.spawn(side, 'normal', false, true);
-        if (!e) continue;
-        e.approach = 'walk';   // todos caminando: llegan juntos, en fila
-        e.swarm = true;        // al llegar de los dos lados dispara la furia (updateRage)
-        e.root.x = PLAYER_X + side * (W / 2 + ENEMY.spawnOffset + k * sw.spread);
-        group.push(e);
+      for (const side of [-1, 1]) {
+        let at = W / 2 + ENEMY.spawnOffset;
+        for (let k = 0; k < sw.perSide; k++) {
+          const e = new Enemy(this, side, 'normal', ENEMY_TYPES.normal, this.mods());
+          this.enemies.push(e);
+          e.approach = 'walk';   // todos caminando
+          e.swarm = true;        // al llegar de los dos lados dispara la furia (updateRage; se borra al dispararla)
+          e.crowd = { row: sw.row, jitter: k ? R.FloatBetween(-sw.rowJitter, sw.rowJitter) : 0 };   // fila apretada y despareja
+          e.root.x = PLAYER_X + side * at;
+          at += Math.random() < sw.gapChance ? R.FloatBetween(...sw.gap) : R.FloatBetween(...sw.spread);
+          group.push([e, k]);
+        }
       }
-      // todos a la misma velocidad (cada uno sortea ±10%): si no, un lado llegaba antes que el otro y no te rodeaban
-      const v = Math.min(...group.map((e) => e.speed));
-      for (const e of group) e.speed = v;
+      // los primeros de cada lado a la misma velocidad (cada uno sortea ±10%): si no, un lado llegaba antes que el otro
+      // y no te rodeaban; los de atrás un poco más rápido o más lento, para que no avancen como un bloque
+      const v = Math.min(...group.map(([e]) => e.speed));
+      for (const [e, k] of group) e.speed = k ? v * (1 + R.FloatBetween(-sw.speedVar, sw.speedVar)) : v;
+      // casi el cierre de la oleada: de los 25 quedan solo sw.after, que entran sueltos recién cuando terminó la furia
+      // (dura hasta matar a todos los que están: rageSpecial); después, el jefe
+      this.waveSpawned = Math.max(this.waveSpawned, WAVE.every - R.Between(...sw.after));
       this.burstLeft = 0; this.nextBurst = null; this.burstReady = false;
       this.spawnTimer = Phaser.Math.FloatBetween(...SPAWN.pause);
       return;
     }
+    // mientras dura la furia del amontonamiento no entra nadie: los que faltan vienen después
+    if (this.rageSpecial || this.enemies.some((e) => e.alive && e.crowd)) return;
     // Tandas con tope de enemigos vivos (SPAWN): la tanda siguiente espera a que haya lugar para ella entera y un
     // respiro (pause); los de una tanda entran con 'gap' s entre uno y otro
     this.spawnTimer -= dt;
     if (this.spawnTimer > 0) return;
     const alive = this.enemies.filter((e) => e.alive).length, cap = this.aliveCap();
     if (this.burstLeft <= 0) {
-      this.nextBurst ??= Phaser.Math.Between(...this.waveCfg().burst);
+      // (después del amontonamiento, los que quedan vienen sueltos: de a uno)
+      this.nextBurst ??= this.swarmed.has(this.wave) ? 1 : Phaser.Math.Between(...this.waveCfg().burst);
       if (alive + Math.min(this.nextBurst, cap) > cap) return;
       if (!this.burstReady) { this.burstReady = true; this.spawnTimer = Phaser.Math.FloatBetween(...SPAWN.pause); return; }
       this.burstLeft = Math.min(this.nextBurst, WAVE.every - this.waveSpawned);
@@ -1891,7 +1918,8 @@ export default class GameScene extends Phaser.Scene {
         // Cada uno se acerca a su velocidad; solo hacen fila donde frenan. Antes el que caminaba detrás de otro que
         // avanzaba frenaba a ENEMY.spacing de él, y el que venía corriendo y lo alcanzaba pasaba a caminar: esperaban
         // a los que iban en camino y caminaban lento, trabados (sacados a pedido del usuario; pueden verse encimados)
-        const stop = ENEMY.contactDist + i * ENEMY.spacing;
+        // (los del amontonamiento, WAVE.swarm, hacen una fila más apretada y despareja: e.crowd)
+        const stop = ENEMY.contactDist + (e.crowd ? i * e.crowd.row + (i ? e.crowd.jitter : 0) : i * ENEMY.spacing);
         e.update(worldDt, stop, i === 0 && !this.grab && this.mode !== 'over' && t >= this.festejoUntil, frozen);
       });
     }

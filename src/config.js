@@ -31,6 +31,7 @@ export const TRAVEL = {
   followTime: 0.2,       // s del avance después del contacto (follow)
   camLerp: 0.05,         // cuánto se acerca la cámara a Duki por cuadro (a 60 fps): menos, más retraso
   moveTime: 0.12,        // s mínimos del deslizamiento cuando no hay paso (se ve el avance)
+  rageMul: 3,            // en el modo diablo avanza esto veces más (pedido del usuario); soft y limit siguen igual
 };
 
 // Fondo: capas del PSD del usuario (tools/psd.mjs + tools/fondo.mjs → public/assets/fondos/<nombre>/)
@@ -633,8 +634,16 @@ export const WAVE = {
   // la vez, caminando en fila (separados 'spread' px) y todos a la misma velocidad (llegan juntos de los dos lados).
   // La furia sale segura (sin cooldown ni contar) cuando el primero de cada lado ya está al alcance de los golpes de
   // Duki (PLAYER.attackRange, ~457 px) + rageAt px (pedido del usuario: antes salía a contactDist + 250, unos 520 px,
-  // y con la furia prendida había que esperar a que llegaran para tener a quién pegarle)
-  swarm: { waves: [2], at: 0.75, calm: 1, perSide: 3, spread: 130, rageAt: 0 },
+  // y con la furia prendida había que esperar a que llegaran para tener a quién pegarle).
+  // Es un montón (pedido del usuario, para que agobie): perSide de cada lado, extra (no cuentan para los 25 de la
+  // oleada ni para los topes de vivos), amontonados sin quedar prolijos: entre uno y otro 'spread' px al azar y, cada
+  // tanto (gapChance), un hueco más grande ('gap'); los de atrás caminan un poco más rápido o más lento (speedVar) y
+  // al frenar hacen fila más apretados que la común ('row' px entre uno y otro, ± 'rowJitter')
+  swarm: { waves: [2], at: 0.75, calm: 1, perSide: 7, spread: [60, 115], gapChance: 0.25, gap: [180, 260],
+    speedVar: 0.08, row: 115, rowJitter: 35, rageAt: 0,
+    // después del modo diablo todavía vienen estos (al azar entre los dos) de los 25, sueltos, y recién después el jefe
+    // (pedido del usuario: que la furia no quede pegada al jefe)
+    after: [2, 3] },
 };
 
 // Desafíos: 'perRun' al azar por partida; cada uno da 'bonus' puntos
