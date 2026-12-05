@@ -289,6 +289,19 @@ export const FX = {
   guardBlock: [0xa79d97],             // #81736a aclarado (pedido del usuario)
   guardBreak: [0xa79d97, 0x928688],   // #81736a y #635255 aclarados
   breakScale: 0.3,
+  // Destello del golpe (systems/Flare.js, dibujado en el juego: estrella blanca que gira; pedido del usuario, en vez
+  // del destello de la hoja de efectos). hit: golpe común y contra la guardia; critical: golpe perfecto (más grande,
+  // gira más y tira chispitas para todos lados). scale es sobre la textura de 256 px (y FX.scale)
+  flare: {
+    // rate: vueltas por segundo, parejas desde que nace hasta que se va, siempre para adelante (hacia donde pega
+    // Duki); la del golpe común más lenta que la del CRITICAL! (en prueba)
+    // Piña o patada da igual: solo normal y CRITICAL! (pedido del usuario; antes la de patada era más chica y giraba
+    // al revés). dur: lo que dura en pantalla (ms); las chispitas viven 0,5 s
+    // las dos duran y giran lo mismo (pedido del usuario)
+    hit: { key: 'flare_hit', scale: 0.4, dur: 220, rate: 1.1, sparks: 5, sparkScale: 0.35, speed: [320, 720] },
+    critical: { key: 'flare', scale: 0.9, dur: 220, rate: 1.1, sparks: 20, sparkScale: 0.35, speed: [380, 900], ring: 1.3 },
+    bottle: { scale: 0.5, dur: 320, turn: Math.PI / 2 },   // botella devuelta
+  },
 };
 
 export const ACCIONES = {
@@ -570,6 +583,9 @@ export const SELFIE = {
   rushSpeed: 1100,
   selfieDist: 175,       // dónde se para al lado de Duki
   selfieTime: 1.4,       // la foto sale a la mitad (con arte, la animación de la selfie dura esto)
+  // Con la última vida viene uno seguro (pedido del usuario): 'delay' s después de quedar con 1 vida, o después de
+  // que se fue el anterior sin foto (le pegaste o se cansó de esperar). Sin azar ni 'cooldown'
+  lastLife: { enabled: true, delay: 3 },
 };
 
 // Jefe cada 'every' muertes (más vida cada vez). Mientras está, aparecen menos enemigos.
@@ -612,8 +628,10 @@ export const WAVE = {
   tints: [[0xff7a3a, 0.2], [0xff2f6d, 0.18], [0x3affc8, 0.14], [0x3a6bff, 0.22], [0xffd166, 0.16]],
   // Amontonamiento (pedido del usuario, para que el modo diablo salga jugando): en estas oleadas, pasado 'at' de la
   // oleada, se espera a que queden como mucho 'calm' enemigos vivos y entran perSide zombies comunes de cada lado a
-  // la vez, caminando en fila (separados 'spread' px): te rodean y se activa la furia (RAGE)
-  swarm: { waves: [2], at: 0.75, calm: 1, perSide: 3, spread: 130 },
+  // la vez, caminando en fila (separados 'spread' px) y todos a la misma velocidad (llegan juntos de los dos lados).
+  // La furia sale segura (sin cooldown ni contar) cuando el primero de cada lado está a menos de su contactDist +
+  // rageAt px: 250 la dispara un poco antes de que lleguen las patadas de Duki (457), así no se los mata de a uno
+  swarm: { waves: [2], at: 0.75, calm: 1, perSide: 3, spread: 130, rageAt: 250 },
 };
 
 // Desafíos: 'perRun' al azar por partida; cada uno da 'bonus' puntos

@@ -192,6 +192,7 @@ export default class GameScene extends Phaser.Scene {
     this.walkersFirst = {};
     this.approachBags = {};  // formas de acercarse que quedan en la bolsa de cada tipo
     this.selfieReadyAt = 0;
+    this.lastLifeFanAt = null;   // con 1 vida: cuándo entra el fan de la selfie seguro (updateLastLifeFan)
     this.celebrateUntil = 0;
     this.festejoUntil = 0;
     this.festPose = false;   // pose final del festejo congelada hasta que golpea el cartel WAVE N    // mientras Duki festeja no se puede cortar (ni tocar ni poder) y no le pegan
@@ -695,8 +696,10 @@ export default class GameScene extends Phaser.Scene {
         if (e !== target && e.alive && e.side === target.side && e.dist() - target.dist() <= COMBO.sweepExtra) victims.push(e);
       }
     }
-    if (perfect) this.perfectHit(target);
+    if (perfect) this.perfectHit(target, strike.at ?? (!strike.power ? this.strikeTip(this.contactFrameOf(strike)) : null));
+    this.critHit = perfect;   // con el CRITICAL! no sale además la estrella del golpe común (hitEnemy)
     victims.forEach((v, i) => this.hitEnemy(v, strike, i));
+    this.critHit = false;
     if (strike.finisher) this.bump('finishers');
     // lo que le faltó avanzar (el enemigo estaba pegado): sigue al enemigo hasta donde lo empujó (o lo que falte, si murió)
     if (follow > 0.5) {
@@ -754,7 +757,7 @@ export default class GameScene extends Phaser.Scene {
         this.sparks(ex, ey, gc, broke ? 18 : 10);
         if (broke) {
           // la guardia revienta: el destello y los pedazos sueltos que salen hacia donde va el golpe (colores de FX.guardBreak)
-          this.fx(ex, ey, 'destello_0', { scale: 0.36, dur: 220, spin: true, tint: gc });
+          this.fx(ex, ey, FX.flare.hit.key, { scale: FX.flare.hit.scale * 1.1, dur: 220, spin: true, rate: FX.flare.hit.rate, dir: target.side, tint: gc });
           this.shards(ex, ey, target.side, 'esquirlas', 10, { angle: aim, spread: 1.1, speed: [320, 680], scale: FX.breakScale, tint: gc, life: 0.7 });
         }
         else this.sparkle(ex, ey, aim, target.side, gc);   // destello contra la guardia (FX.guardBlock)
@@ -788,7 +791,8 @@ export default class GameScene extends Phaser.Scene {
       this.time.delayedCall(order * 60, () => this.popup(target.x, hy - 120, '+' + target.type.score * mult, '#ffd166', 34));   // puntos: más chicos que los carteles (antes 46)
       this.onKill(target);
     } else if (target.type.boss) this.game.events.emit('boss', { hp: target.hp, max: target.maxHp });
-    this.sparks(ex, ey, big || strike.type === 'kick' ? 0xffd166 : 0xffffff, strike.finisher ? 24 : big ? 18 : strike.type === 'kick' ? 14 : 8);
+    // el golpe común ya no lleva aro ni rayitas (pedido del usuario: el aro queda solo en el CRITICAL!, perfectHit)
+    if (big) this.sparks(ex, ey, 0xffd166, strike.finisher ? 24 : 18);
     // Efectos de impacto (hoja de efectos): más grandes cuanto más fuerte el golpe
     if (strike.finisher || strike.power) {
       this.fx(ex, ey, 'explosion', { scale: 0.55, dur: 220, popFrom: 0.85, popMs: 35, grow: 1.1, ...burst });   // casi al instante y se va rápido
@@ -797,17 +801,26 @@ export default class GameScene extends Phaser.Scene {
       this.burst(ex, ey, 'particulas', 8, { scale: 0.24, dist: [90, 220], dur: 520 });
     } else if (big) {
       this.fx(ex, ey, 'explosion', { scale: 0.38, dur: 180, popFrom: 0.85, popMs: 30, grow: 1.1, ...burst });
-    } else {
-      this.sparkle(ex, ey, aim, target.side);   // piña o patada común
+    } else if (!(this.critHit && order === 0)) {
+      this.sparkle(ex, ey, aim, target.side);   // piña o patada común (si fue CRITICAL!, ya salió la suya)
     }
   }
 
   // Destello común: la estrella grande en el punto del golpe y tres chicas que salen disparadas con la fuerza del
   // golpe (hacia adelante, en abanico) y caen. tint: para la guardia (celeste)
-  sparkle(x, y, aim, side, tint) {
-    this.fx(x, y, 'destello_0', { scale: 0.32, dur: 200, spin: true, tint });
-    this.shards(x, y, side, 'destello', 3, { keys: ['destello_1', 'destello_2'], angle: aim, spread: 0.9,
-      speed: [300, 560], gravity: 1300, life: 0.45, scale: 0.42, tint });
+  // (ahora la estrella blanca dibujada, FX.flare, que gira, y más chispitas; cfg: FX.flare.hit o .critical)
+  // (piña o patada da igual: solo cambia entre normal y CRITICAL!; pedido del usuario)
+  sparkle(x, y, aim, side, tint, cfg = FX.flare.hit, spread = 0.9) {
+    // gira desde que nace hasta que se va, siempre para adelante: horario si el golpe va a la derecha
+    this.fx(x, y, cfg.key, { scale: cfg.scale, dur: cfg.dur, spin: true, rate: cfg.rate, dir: side, tint });
+    this.shards(x, y, side, 'flare', cfg.sparks, { keys: ['flare_chispa'], angle: aim, spread,
+      speed: cfg.speed, gravity: 1300, life: 0.5, scale: cfg.sparkScale, tint });
+  }
+
+  // Imagen de un efecto: un cuadro de la hoja de efectos ('fx') o una textura suelta (la estrella de Flare.js)
+  fxImage(x, y, key) {
+    if (this.textures.exists('fx') && this.textures.get('fx').has(key)) return this.add.image(x, y, 'fx', key);
+    return this.textures.exists(key) ? this.add.image(x, y, key) : null;
   }
 
   // Punta del golpe en el mundo: el punto más adelantado (puño o pie) del cuadro actual de Duki.
@@ -866,7 +879,7 @@ export default class GameScene extends Phaser.Scene {
   // opts.angle: dirección central (si no, horizontal según dir); opts.keys: qué cuadros usar (si no, prefijo_N)
   shards(x, y, dir, prefix, count, { scale = 0.45, tint, speed = [380, 760], spread = 1.35, gravity = 1700, life = 0.75, angle, keys: only } = {}) {
     const tex = this.textures.exists('fx') && this.textures.get('fx');
-    if (!tex) return;
+    if (!tex && !only) return;
     const re = new RegExp(`^${prefix}_\\d+$`);
     const keys = only ?? tex.getFrameNames().filter((n) => re.test(n));
     if (!keys.length) return;
@@ -875,7 +888,9 @@ export default class GameScene extends Phaser.Scene {
       const v = Phaser.Math.Between(speed[0], speed[1]), vx = Math.cos(a) * v, vy = Math.sin(a) * v - 120;
       const s = scale * FX.scale * Phaser.Math.FloatBetween(0.7, 1.2);
       let spin = Phaser.Math.FloatBetween(-14, 14);
-      const img = this.fxObj(this.add.image(x, y, 'fx', Phaser.Utils.Array.GetRandom(keys))).setDepth(12).setScale(s).setRotation(Math.random() * 6.3);
+      const im = this.fxImage(x, y, Phaser.Utils.Array.GetRandom(keys));
+      if (!im) return;
+      const img = this.fxObj(im).setDepth(12).setScale(s).setRotation(Math.random() * 6.3);
       if (tint) img.setTint(pickTint(tint));
       let px = x, py = y, pvx = vx, pvy = vy, last = 0;
       this.particleTween({
@@ -918,18 +933,23 @@ export default class GameScene extends Phaser.Scene {
   // Efecto suelto de la hoja de efectos: aparece chico, crece y se desvanece
   // opts: scale (tamaño final), grow (cuánto más crece al irse), dur (ms), tint, spin (gira al azar), flip, alpha
   // popFrom: tamaño con el que aparece (fracción del final); popMs: cuánto tarda en llegar al tamaño final
-  fx(x, y, key, { scale = 0.4, grow = 1.25, dur = 260, tint, spin = false, flip = false, alpha = 1, depth = 12, originY = 0.5, rot, popFrom = 0.4, popMs, fadeEase = 'Quad.in', turn } = {}) {
-    if (!this.textures.exists('fx') || !this.textures.get('fx').has(key)) return null;
+  // rate: vueltas por segundo parejas desde que nace hasta que se va (en vez de 'turn' al desvanecerse), en el sentido
+  // 'dir' (1: horario, -1: antihorario)
+  fx(x, y, key, { scale = 0.4, grow = 1.25, dur = 260, tint, spin = false, flip = false, alpha = 1, depth = 12, originY = 0.5, rot, popFrom = 0.4, popMs, fadeEase = 'Quad.in', turn, rate, dir = 1 } = {}) {
+    const im = this.fxImage(x, y, key);
+    if (!im) return null;
     scale *= FX.scale;
-    const img = this.fxObj(this.add.image(x, y, 'fx', key)).setOrigin(0.5, originY).setDepth(depth).setAlpha(alpha).setScale(scale * popFrom).setFlipX(flip);
+    const img = this.fxObj(im).setOrigin(0.5, originY).setDepth(depth).setAlpha(alpha).setScale(scale * popFrom).setFlipX(flip);
     if (rot != null) img.setRotation(rot);
     if (tint) img.setTint(pickTint(tint));
     if (spin) img.setRotation(Math.random() * Math.PI * 2);
     const inMs = popMs ?? dur * 0.3;
+    if (rate) this.tweens.add({ targets: img, rotation: img.rotation + rate * Math.PI * 2 * dur / 1000 * dir, duration: dur });
     this.tweens.add({ targets: img, scale, duration: inMs, ease: 'Back.out' });
     this.tweens.add({
       targets: img, scale: scale * grow, alpha: 0, delay: inMs, duration: dur - inMs, ease: fadeEase,
-      rotation: img.rotation + (turn ?? (spin ? 0.6 : 0)) * (Math.random() < 0.5 ? -1 : 1), onComplete: () => img.destroy(),
+      ...(rate ? {} : { rotation: img.rotation + (turn ?? (spin ? 0.6 : 0)) * (Math.random() < 0.5 ? -1 : 1) }),
+      onComplete: () => img.destroy(),
     });
     return img;
   }
@@ -964,18 +984,23 @@ export default class GameScene extends Phaser.Scene {
   }
 
   // Nunca dos fans iguales a la vez: cada dibujo (FAN_SPRITES) puede estar una sola vez en pantalla, contando al de
-  // la selfie. Devuelve un dibujo libre al azar, o undefined si no queda ninguno (sin arte: null, también de a uno)
-  fanLook() {
+  // la selfie. Devuelve un dibujo libre, o undefined si no queda ninguno (sin arte: null, también de a uno).
+  // Se alternan (pedido del usuario): si hay más de uno libre, nunca el mismo que el último fan de esa clase
+  // (comunes y de la selfie por separado)
+  fanLook(selfie = false) {
     const used = new Set(this.props.filter((p) => p.kind === 'bystander' && p.alive).map((p) => p.look));
     const looks = Object.keys(FAN_SPRITES).filter((k) => this.textures.exists(k));
-    const free = (looks.length ? looks : [null]).filter((k) => !used.has(k));
+    let free = (looks.length ? looks : [null]).filter((k) => !used.has(k));
+    const last = this.lastFanLook?.[selfie ? 'selfie' : 'fan'];
+    if (free.length > 1) free = free.filter((k) => k !== last);
     return free.length ? Phaser.Utils.Array.GetRandom(free) : undefined;
   }
 
   // Trae un fan con un dibujo que no esté en pantalla (null si no hay ninguno libre)
   addFan(side, running = false, selfie = false) {
-    const look = this.fanLook();
+    const look = this.fanLook(selfie);
     if (look === undefined) return null;
+    this.lastFanLook = { ...this.lastFanLook, [selfie ? 'selfie' : 'fan']: look };
     const b = new Bystander(this, side, running, selfie, look);
     this.props.push(b);
     return b;
@@ -983,7 +1008,7 @@ export default class GameScene extends Phaser.Scene {
 
   // --- Cosas nuevas: perfecto, botellas, fans, corazones, agarre, jefe, oleadas, desafíos ---
 
-  perfectHit(target) {
+  perfectHit(target, at) {
     const mult = this.mult();
     this.score += PERFECT.score * mult;
     this.addPower(PERFECT.power);
@@ -992,7 +1017,10 @@ export default class GameScene extends Phaser.Scene {
     this.freezeUntil = this.now() + CAMERA.hitstop * 2.5;
     const head = this.overHead();
     this.popup(head.x, head.y, 'CRITICAL!', POPUP.play.color, POPUP.play.critical, true);
-    this.fx(target.x - target.side * 40, FLOOR_Y - 280 * target.type.scale, 'destello_amarillo', { scale: 0.38, grow: 1.3, dur: 420, spin: true, turn: Math.PI });
+    // la estrella blanca grande en la punta del golpe (o sobre el enemigo si no hay punta), con chispitas para todos lados
+    const x = at?.x ?? target.x - target.side * 40, y = at?.y ?? FLOOR_Y - 280 * target.type.scale;
+    this.sparkle(x, y, target.side > 0 ? 0 : Math.PI, target.side, undefined, FX.flare.critical, Math.PI);
+    this.ring(x, y, 0xffffff, FX.flare.critical.ring);   // el aro queda solo en el CRITICAL! (sin las rayitas)
   }
 
   onKill(target) {
@@ -1094,7 +1122,7 @@ export default class GameScene extends Phaser.Scene {
     this.bump('deflects');
     this.bump('combo', this.combo);
     this.sparks(b.x, b.root.y, 0xffd166, 10);
-    this.fx(b.x, b.root.y, 'destello_amarillo', { scale: 0.3, dur: 320, spin: true, turn: Math.PI });
+    this.fx(b.x, b.root.y, FX.flare.hit.key, { ...FX.flare.bottle, spin: true });
     // sin cartel ¡DEVUELTA! (pedido del usuario)
     this.emitHud();
   }
@@ -1141,6 +1169,21 @@ export default class GameScene extends Phaser.Scene {
   selfieSide() {
     const boss = this.boss();
     return boss?.alive ? -boss.side : Math.random() < 0.5 ? -1 : 1;
+  }
+
+  // Con la última vida viene seguro un fan de la selfie (SELFIE.lastLife), a los 'delay' s de quedar con 1 vida o de
+  // que se fue el anterior. Si ya hay uno en camino (el del azar de onKill) no trae otro
+  updateLastLifeFan() {
+    const cfg = SELFIE.lastLife;
+    if (!cfg?.enabled || this.lives !== 1) { this.lastLifeFanAt = null; return; }
+    if (this.props.some((p) => p.selfie && p.alive)) { this.lastLifeFanAt = null; return; }
+    const t = this.now();
+    if (this.lastLifeFanAt === null) { this.lastLifeFanAt = t + cfg.delay; return; }
+    if (t < this.lastLifeFanAt) return;
+    if (this.addFan(this.selfieSide(), false, true)) {
+      this.lastLifeFanAt = null;
+      this.selfieReadyAt = t + SELFIE.cooldown;
+    }
   }
 
   // Fan de la selfie: se acerca cuando no hay ningún enemigo cerca (ni botellas, ni agarre)
@@ -1411,10 +1454,19 @@ export default class GameScene extends Phaser.Scene {
       else if (t >= this.nextGhostAt) { this.player.ghost(); this.nextGhostAt = t + RAGE.ghostEvery; }
       return;
     }
-    if (this.mode !== 'playing' || this.finisherActive || t < this.rageReadyAt) return;
+    if (this.mode !== 'playing' || this.finisherActive) return;
     const alive = this.enemies.filter((e) => e.alive);
     // cerca: entre los primeros closeRows de su fila (desde donde frena cada uno, según su contactDist)
     const near = (e) => e.dist() < (e.spr?.contactDist ?? e.type.contactDist ?? ENEMY.contactDist) + (RAGE.closeRows - 0.5) * ENEMY.spacing;
+    // Amontonamiento (WAVE.swarm): apenas llegan de los dos lados, furia segura (sin cooldown ni contar cuántos quedan:
+    // pedido del usuario, si mataba a los primeros a medida que llegaban no salía)
+    const sw = alive.filter((e) => e.swarm && e.dist() < (e.spr?.contactDist ?? ENEMY.contactDist) + WAVE.swarm.rageAt);
+    if (sw.some((e) => e.side < 0) && sw.some((e) => e.side > 0)) {
+      for (const e of this.enemies) e.swarm = false;
+      this.startRage(t);
+      return;
+    }
+    if (t < this.rageReadyAt) return;
     const close = (side) => alive.filter((e) => e.side === side && near(e)).length;
     const l = close(-1), r = close(1);
     if (l >= 1 && r >= 1 && l + r >= RAGE.closeTotal) {
@@ -1672,12 +1724,18 @@ export default class GameScene extends Phaser.Scene {
       if (this.enemies.filter((e) => e.alive).length > sw.calm) return;
       this.swarmed.add(this.wave);
       const n = Math.min(sw.perSide, Math.floor((WAVE.every - this.waveSpawned) / 2));
+      const group = [];
       for (const side of [-1, 1]) for (let k = 0; k < n; k++) {
         const e = this.spawn(side, 'normal', false, true);
         if (!e) continue;
         e.approach = 'walk';   // todos caminando: llegan juntos, en fila
-        e.root.x += side * k * sw.spread;
+        e.swarm = true;        // al llegar de los dos lados dispara la furia (updateRage)
+        e.root.x = PLAYER_X + side * (W / 2 + ENEMY.spawnOffset + k * sw.spread);
+        group.push(e);
       }
+      // todos a la misma velocidad (cada uno sortea ±10%): si no, un lado llegaba antes que el otro y no te rodeaban
+      const v = Math.min(...group.map((e) => e.speed));
+      for (const e of group) e.speed = v;
       this.burstLeft = 0; this.nextBurst = null; this.burstReady = false;
       this.spawnTimer = Phaser.Math.FloatBetween(...SPAWN.pause);
       return;
@@ -1804,7 +1862,7 @@ export default class GameScene extends Phaser.Scene {
     }
 
     if (this.festPose && t >= this.festejoUntil) this.festejoRelease();   // por si el cartel no llegó
-    if (this.mode === 'playing') this.updateSpawner(worldDt);
+    if (this.mode === 'playing') { this.updateSpawner(worldDt); this.updateLastLifeFan(); }
     // El fondo vuelve a la normalidad cuando el jefe empieza a pelear (ataca, amaga o recibe un golpe), o si se termina
     if (this.bossDimmed) {
       const b = this.boss();
@@ -1936,10 +1994,16 @@ export default class GameScene extends Phaser.Scene {
 
   // --- Efectos ---
 
+  // Aro fino que se agranda y se desvanece (en el golpe común se sacó; queda en el CRITICAL!, pesados y remates)
+  ring(x, y, color, size = 1) {
+    const k = FX.scale * size;
+    const ring = this.fxObj(this.add.circle(x, y, 20 * k)).setStrokeStyle(2.5 * k, pickTint(color), 0.9).setDepth(12);
+    this.tweens.add({ targets: ring, scale: 3, alpha: 0, duration: 220, onComplete: () => ring.destroy() });
+  }
+
   sparks(x, y, color, count) {
     const k = FX.scale;   // mismo tamaño general que los efectos de la hoja
-    const ring = this.fxObj(this.add.circle(x, y, 20 * k)).setStrokeStyle(2.5 * k, pickTint(color), 0.9).setDepth(12);   // aro fino
-    this.tweens.add({ targets: ring, scale: 3, alpha: 0, duration: 220, onComplete: () => ring.destroy() });
+    this.ring(x, y, color);
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2, d = Phaser.Math.Between(60, 150) * k;
       const s = this.fxObj(this.add.rectangle(x, y, Phaser.Math.Between(10, 22) * k, 5 * k, pickTint(color))).setDepth(12).setRotation(a);

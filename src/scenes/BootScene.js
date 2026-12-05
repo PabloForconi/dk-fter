@@ -4,6 +4,7 @@ import { W, H, ANIM_FPS, ANIM_LOOP, STRIKES, CHAINS, PLAYER, COMBO, ENEMY, ENEMY
 // Personajes con arte además de Duki (enemigos y fans): un multiatlas cada uno (tools/build-atlas.mjs --nombre)
 const SPRITES = { ...ENEMY_SPRITES, ...FAN_SPRITES };
 import { makeShadowTexture } from '../systems/Shadow.js';
+import { makeFlareTextures } from '../systems/Flare.js';
 import { loadBackground } from '../systems/Background.js';
 import bangers from '@fontsource/bangers/files/bangers-latin-400-normal.woff2?url';
 import kanit from '@fontsource/kanit/files/kanit-latin-900-italic.woff2?url';
@@ -64,6 +65,7 @@ export default class BootScene extends Phaser.Scene {
       }
     }
     makeShadowTexture(this);
+    makeFlareTextures(this);
     // FLOW: la carga (boom) y la giratoria en el aire en una sola animación; el impacto, en el de la giratoria
     const boom = this.anims.get('boom'), gir = this.anims.get('giratoria_aire');
     if (boom && gir && !this.anims.exists('flow')) {
